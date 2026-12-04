@@ -27,6 +27,7 @@ import { copyText, downloadBlob } from './exporter';
 import { clearImageCache } from './images';
 import { iniToJson, jsonToIni } from './ini';
 import { detectLayout, rolePaths } from './layout';
+import { runLint } from './lint';
 import { normalizeNameKey, sanitizeName, uniqueName } from './paths';
 import { buildView } from './render';
 import { defaultOptions, getFinalKey, loadOptions, optionsStorageKey } from './skin';
@@ -36,9 +37,11 @@ import * as vfs from './vfs';
 import type {
     AppOptions,
     DocName,
+    HealthState,
     HistoryItem,
     IniDoc,
     LayoutInfo,
+    LintIssue,
     Mode,
     PickerState,
     RenderModel,
@@ -98,6 +101,12 @@ export const state = reactive({
     importProgress: 0,
     importConflict: null as ImportConflict | null,
     storageUsage: null as { usage: number; quota: number } | null,
+    health: {
+        open: false,
+        running: false,
+        issues: [],
+        checkedAt: 0,
+    } as HealthState,
     ui: {
         left: true,
         right: true,
@@ -364,6 +373,7 @@ export async function activateSkin(id: string) {
         notify('皮肤不存在，可能已被删除', 'error');
         return;
     }
+    resetHealth();
     state.meta = meta;
     state.activeId = id;
     state.variant = 'working';
@@ -435,6 +445,7 @@ export async function selectBoard(path: string) {
         return;
     }
     await flushPending();
+    resetHealth();
     const roles = rolePaths(path, state.docsByPath, meta.manifest);
     state.roles = roles;
     const raw = toRaw(meta);
@@ -562,6 +573,7 @@ export async function setVariant(next: Variant) {
         return;
     }
     await flushPending();
+    resetHealth();
     if (next === 'original' && state.roles) {
         state.originalDocs = await loadOriginalRoleDocs(state.roles);
     }
@@ -854,14 +866,8 @@ export async function ensureKeySection(name: string): Promise<boolean> {
         return false;
     }
     state.workingDocs.board[name] = {};
-    const panel = state.workingDocs.board.PANEL ?? (state.workingDocs.board.PANEL = {});
-    panel.KEY_NUM = String((Number(panel.KEY_NUM) || 0) + 1);
-    const path = state.docPaths.board || state.roles?.board || '';
-    if (path) {
-        state.docsByPath[path] = state.workingDocs.board;
-        updateFileDirty(path, true);
-        scheduleFlush(path);
-    }
+    syncCounts('board');
+    markDocEdited('board');
     return true;
 }
 
@@ -879,14 +885,8 @@ export async function ensureIconSection(name: string): Promise<boolean> {
         return false;
     }
     state.workingDocs.cand[name] = {};
-    const cand = state.workingDocs.cand.CAND ?? (state.workingDocs.cand.CAND = {});
-    cand.ICON_NUM = String((Number(cand.ICON_NUM) || 0) + 1);
-    const path = state.docPaths.cand || state.roles?.cand || '';
-    if (path) {
-        state.docsByPath[path] = state.workingDocs.cand;
-        updateFileDirty(path, true);
-        scheduleFlush(path);
-    }
+    syncCounts('cand');
+    markDocEdited('cand');
     return true;
 }
 
@@ -929,14 +929,8 @@ export async function ensureStyle(styleId: string): Promise<boolean> {
         await setVariant('working');
     }
     state.workingDocs.css[name] = {};
-    const global = state.workingDocs.css.GLOBAL ?? (state.workingDocs.css.GLOBAL = {});
-    global.STYLE_NUM = String((Number(global.STYLE_NUM) || 0) + 1);
-    const path = state.docPaths.css || state.roles?.css || '';
-    if (path) {
-        state.docsByPath[path] = state.workingDocs.css;
-        updateFileDirty(path, true);
-        scheduleFlush(path);
-    }
+    syncCounts('css');
+    markDocEdited('css');
     await rebuildView();
     return true;
 }
@@ -957,14 +951,8 @@ export async function ensureOffset(offsetId: string): Promise<boolean> {
         await setVariant('working');
     }
     state.workingDocs.gen[name] = {};
-    const panel = state.workingDocs.gen.PANEL ?? (state.workingDocs.gen.PANEL = {});
-    panel.OFFSET_NUM = String((Number(panel.OFFSET_NUM) || 0) + 1);
-    const path = state.docPaths.gen || state.roles?.gen || '';
-    if (path) {
-        state.docsByPath[path] = state.workingDocs.gen;
-        updateFileDirty(path, true);
-        scheduleFlush(path);
-    }
+    syncCounts('gen');
+    markDocEdited('gen');
     await rebuildView();
     return true;
 }
@@ -982,16 +970,10 @@ export async function copyStyle(fromId: string, toId: string) {
     }
     if (!doc[to]) {
         doc[to] = {};
-        const global = doc.GLOBAL ?? (doc.GLOBAL = {});
-        global.STYLE_NUM = String((Number(global.STYLE_NUM) || 0) + 1);
     }
     doc[to] = JSON.parse(JSON.stringify(doc[from]));
-    const path = state.docPaths.css || state.roles?.css || '';
-    if (path) {
-        state.docsByPath[path] = doc;
-        updateFileDirty(path, true);
-        scheduleFlush(path);
-    }
+    syncCounts('css');
+    markDocEdited('css');
     await rebuildView();
     notify(`已用 ${from} 覆盖 ${to}`, 'success');
 }
@@ -1224,35 +1206,440 @@ export async function copyPathText(path: string, variant: Variant = state.varian
     notify(ok ? '已复制文件内容' : '复制失败，请检查浏览器权限', ok ? 'success' : 'error');
 }
 
+/* ---------------------------- 皮肤体检 ---------------------------- */
+
+export async function runHealthCheck() {
+    if (!state.meta || !state.roles) {
+        notify('先导入一个皮肤再体检', 'error');
+        return;
+    }
+    if (state.health.running) {
+        return;
+    }
+    await flushPending();
+    state.health.running = true;
+    try {
+        const roles = state.roles;
+        const issues = await runLint({
+            docs: state.docs,
+            docPaths: state.docPaths,
+            roles,
+            manifest: state.meta.manifest,
+            readText: path => vfs.readText(path, state.variant),
+            imageSize: async path => {
+                const blob = await vfs.readBlob(path, state.variant);
+                if (!blob) {
+                    return null;
+                }
+                try {
+                    const bitmap = await createImageBitmap(blob);
+                    const size = { w: bitmap.width, h: bitmap.height };
+                    bitmap.close();
+                    return size;
+                } catch {
+                    return null;
+                }
+            },
+        });
+        state.health.issues = issues;
+        state.health.checkedAt = Date.now();
+    } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        notify(`体检失败：${message}`, 'error');
+    } finally {
+        state.health.running = false;
+    }
+}
+
+export function openHealth() {
+    state.health.open = true;
+    void runHealthCheck();
+}
+
+export function closeHealth() {
+    state.health.open = false;
+}
+
+/** 皮肤、布局或版本变化后，旧的体检结果就不再对应当前上下文。 */
+function resetHealth() {
+    state.health.open = false;
+    state.health.issues = [];
+    state.health.checkedAt = 0;
+}
+
+export async function focusIssue(issue: LintIssue) {
+    closeHealth();
+    if (issue.path) {
+        await selectFile(issue.path);
+    }
+    if (issue.section && /^KEY\d+$/.test(issue.section) && state.roles?.board) {
+        state.op.mode = 'key';
+        state.op.selectedKey = issue.section;
+        state.op.selectedIcon = '';
+        saveOp();
+        state.selectionKind = 'mode';
+        state.activePath = state.roles.board;
+        state.activeDoc = state.docsByPath[state.roles.board] ?? state.docs.board;
+    }
+    notify(`${issue.section ? `${issue.section}${issue.key ? `.${issue.key}` : ''}：` : ''}${issue.message}`, 'info');
+}
+
+/* ---------------------------- 按键几何 ---------------------------- */
+
+type Rect = [number, number, number, number];
+
+function parseRect(value: string | undefined | null): Rect | null {
+    if (!value) {
+        return null;
+    }
+    const list = String(value).split(',').map(item => Number(item));
+    if (list.length < 4 || list.some(item => !Number.isFinite(item))) {
+        return null;
+    }
+    return [list[0], list[1], list[2], list[3]];
+}
+
+function formatRect(rect: Rect): string {
+    return rect.map(value => Math.round(value)).join(',');
+}
+
+/** 当前要操作的按键：多选优先，否则单选的键。 */
+export function targetKeyNames(): string[] {
+    if (state.op.mode === 'multi') {
+        return state.op.multiKeys.filter(name => !!state.workingDocs.board[name]);
+    }
+    const name = state.op.selectedKey;
+    return name && state.workingDocs.board[name] ? [name] : [];
+}
+
+function markDocEdited(docName: DocName) {
+    const path = state.docPaths[docName] || state.roles?.[docName] || '';
+    if (!path) {
+        return;
+    }
+    const doc = state.workingDocs[docName];
+    state.docsByPath[path] = doc;
+    if (state.variant === 'working') {
+        state.docs[docName] = doc;
+    }
+    updateFileDirty(path, true);
+    scheduleFlush(path);
+}
+
+function markBoardEdited() {
+    markDocEdited('board');
+    rebuildSoon();
+}
+
+const NUMBERED_SECTION = /^([A-Z]+)(\d+)$/;
+
+function countFamily(doc: IniDoc, family: string): number {
+    return Object.keys(doc ?? {}).filter(name => {
+        const match = name.match(NUMBERED_SECTION);
+        return !!match && match[1] === family;
+    }).length;
+}
+
+function sortNumbered(list: string[]): string[] {
+    return [...list].sort((a, b) => {
+        const numberA = Number(a.match(NUMBERED_SECTION)?.[2] ?? 0);
+        const numberB = Number(b.match(NUMBERED_SECTION)?.[2] ?? 0);
+        return numberA - numberB;
+    });
+}
+
+/** 把 KEYn / TIPn / ICONn 等有序段按编号排到各自家族后面，保持普通段原顺序。 */
+function orderNumberedSections(doc: IniDoc): boolean {
+    const plain: string[] = [];
+    const families = new Map<string, string[]>();
+    for (const name of Object.keys(doc)) {
+        const match = name.match(NUMBERED_SECTION);
+        if (!match) {
+            plain.push(name);
+            continue;
+        }
+        const list = families.get(match[1]) ?? [];
+        list.push(name);
+        families.set(match[1], list);
+    }
+    const ordered = [...plain];
+    for (const list of families.values()) {
+        ordered.push(...sortNumbered(list));
+    }
+    const current = Object.keys(doc);
+    if (ordered.every((name, index) => name === current[index])) {
+        return false;
+    }
+    const snapshot: IniDoc = {};
+    for (const name of ordered) {
+        snapshot[name] = doc[name];
+    }
+    for (const name of current) {
+        delete doc[name];
+    }
+    Object.assign(doc, snapshot);
+    return true;
+}
+
+/** 重新编号一个家族，从 1 开始连续排列。 */
+function renumberFamily(doc: IniDoc, family: string) {
+    const names = sortNumbered(Object.keys(doc).filter(name => name.match(NUMBERED_SECTION)?.[1] === family));
+    const bodies = names.map(name => doc[name]);
+    for (const name of names) {
+        delete doc[name];
+    }
+    bodies.forEach((body, index) => {
+        doc[`${family}${index + 1}`] = body;
+    });
+}
+
+/**
+ * 按实际段数回写 *_NUM。工具书反复强调“改完回文件头改数量”，这里由工具代劳。
+ * LIST_NUM 表示可见单元格数，不是段数，不在这里处理。
+ */
+export function syncCounts(docName: DocName): boolean {
+    const doc = state.workingDocs[docName];
+    if (!doc) {
+        return false;
+    }
+    let changed = false;
+    const set = (section: string, key: string, value: number, create = false) => {
+        if (!doc[section]) {
+            if (!create) {
+                return;
+            }
+            doc[section] = {};
+        }
+        const next = String(value);
+        if (doc[section][key] !== next) {
+            doc[section][key] = next;
+            changed = true;
+        }
+    };
+    if (docName === 'board') {
+        const keys = countFamily(doc, 'KEY');
+        const tips = countFamily(doc, 'TIP');
+        set('PANEL', 'KEY_NUM', keys, keys > 0);
+        set('PANEL', 'TIP_NUM', tips, tips > 0);
+    } else if (docName === 'cand') {
+        const icons = countFamily(doc, 'ICON');
+        const tips = countFamily(doc, 'TIP');
+        set('CAND', 'ICON_NUM', icons, icons > 0);
+        set('CAND', 'TIP_NUM', tips, tips > 0);
+    } else if (docName === 'gen') {
+        const offsets = countFamily(doc, 'OFFSET');
+        set('PANEL', 'OFFSET_NUM', offsets, offsets > 0);
+    } else if (docName === 'css') {
+        const styles = countFamily(doc, 'STYLE');
+        set('GLOBAL', 'STYLE_NUM', styles, styles > 0);
+    }
+    if (changed) {
+        markDocEdited(docName);
+    }
+    return changed;
+}
+
+/** 删除按键，并把后面的编号补位，避免出现空洞。 */
+export async function deleteKey(name: string): Promise<boolean> {
+    if (!/^KEY\d+$/.test(name)) {
+        return false;
+    }
+    if (state.variant === 'original') {
+        await setVariant('working');
+    }
+    const board = state.workingDocs.board;
+    if (!board[name]) {
+        return false;
+    }
+    delete board[name];
+    renumberFamily(board, 'KEY');
+    orderNumberedSections(board);
+    syncCounts('board');
+    markDocEdited('board');
+    // 编号补位后，原来的选中项可能对应到另一个键，直接清空选择更安全。
+    state.op.multiKeys = [];
+    if (state.op.selectedKey === name) {
+        state.op.selectedKey = '';
+    }
+    saveOp();
+    await rebuildView();
+    return true;
+}
+
+/** 复制一个按键到编号末尾，并稍微错开位置，方便拖到目标处。 */
+export async function duplicateKey(name: string): Promise<string> {
+    if (state.variant === 'original') {
+        await setVariant('working');
+    }
+    const board = state.workingDocs.board;
+    const source = board[name];
+    if (!source) {
+        return '';
+    }
+    const numbers = Object.keys(board)
+        .map(key => Number(key.match(/^KEY(\d+)$/)?.[1] ?? 0))
+        .filter(value => value > 0);
+    const nextName = `KEY${Math.max(0, ...numbers) + 1}`;
+    board[nextName] = { ...source };
+    const rect = parseRect(source.VIEW_RECT);
+    if (rect) {
+        board[nextName].VIEW_RECT = formatRect([rect[0] + 10, rect[1] + 10, rect[2], rect[3]]);
+    }
+    syncCounts('board');
+    markDocEdited('board');
+    state.op.mode = 'key';
+    state.op.selectedKey = nextName;
+    state.op.selectedIcon = '';
+    saveOp();
+    await rebuildView();
+    notify(`已复制为 ${nextName}`, 'success');
+    return nextName;
+}
+
+/** 改按键编号；目标编号已存在时拒绝。 */
+export async function renameKey(from: string, to: string): Promise<boolean> {
+    if (!/^KEY\d+$/.test(from) || !/^KEY\d+$/.test(to) || from === to) {
+        return false;
+    }
+    if (state.variant === 'original') {
+        await setVariant('working');
+    }
+    const board = state.workingDocs.board;
+    if (!board[from]) {
+        return false;
+    }
+    if (board[to]) {
+        notify(`${to} 已存在`, 'error');
+        return false;
+    }
+    board[to] = board[from];
+    delete board[from];
+    orderNumberedSections(board);
+    syncCounts('board');
+    markDocEdited('board');
+    if (state.op.selectedKey === from) {
+        state.op.selectedKey = to;
+        saveOp();
+    }
+    await rebuildView();
+    return true;
+}
+
+/** 平移按键；存在 TOUCH_RECT 时一起平移，避免点击区域和视觉错位。 */
+export async function moveKeys(dx: number, dy: number) {
+    if (!dx && !dy) {
+        return;
+    }
+    const names = targetKeyNames();
+    if (!names.length) {
+        return;
+    }
+    if (state.variant === 'original') {
+        await setVariant('working');
+    }
+    let changed = false;
+    for (const name of names) {
+        const section = state.workingDocs.board[name];
+        const rect = parseRect(section?.VIEW_RECT);
+        if (!section || !rect) {
+            continue;
+        }
+        section.VIEW_RECT = formatRect([rect[0] + dx, rect[1] + dy, rect[2], rect[3]]);
+        const touch = parseRect(section.TOUCH_RECT);
+        if (touch) {
+            section.TOUCH_RECT = formatRect([touch[0] + dx, touch[1] + dy, touch[2], touch[3]]);
+        }
+        changed = true;
+    }
+    if (changed) {
+        markBoardEdited();
+    }
+}
+
+/** 改宽高（右下角方向）；TOUCH_RECT 等比缩放到新的矩阵内。 */
+export async function resizeKeys(dw: number, dh: number) {
+    if (!dw && !dh) {
+        return;
+    }
+    const names = targetKeyNames();
+    if (!names.length) {
+        return;
+    }
+    if (state.variant === 'original') {
+        await setVariant('working');
+    }
+    let changed = false;
+    for (const name of names) {
+        const section = state.workingDocs.board[name];
+        const rect = parseRect(section?.VIEW_RECT);
+        if (!section || !rect) {
+            continue;
+        }
+        const next: Rect = [rect[0], rect[1], Math.max(1, rect[2] + dw), Math.max(1, rect[3] + dh)];
+        section.VIEW_RECT = formatRect(next);
+        const touch = parseRect(section.TOUCH_RECT);
+        if (touch) {
+            section.TOUCH_RECT = formatRect(scaleTouch(touch, rect, next));
+        }
+        changed = true;
+    }
+    if (changed) {
+        markBoardEdited();
+    }
+}
+
+/** 手柄拖拽后写入精确矩阵。 */
+export async function setKeyRect(name: string, rect: Rect) {
+    if (state.variant === 'original') {
+        await setVariant('working');
+    }
+    const section = state.workingDocs.board[name];
+    if (!section) {
+        return;
+    }
+    const old = parseRect(section.VIEW_RECT);
+    const next: Rect = [
+        rect[0],
+        rect[1],
+        Math.max(1, rect[2]),
+        Math.max(1, rect[3]),
+    ];
+    section.VIEW_RECT = formatRect(next);
+    const touch = parseRect(section.TOUCH_RECT);
+    if (old && touch) {
+        section.TOUCH_RECT = formatRect(scaleTouch(touch, old, next));
+    }
+    markBoardEdited();
+}
+
+/** 把旧矩阵里的 TOUCH_RECT 按比例映射到新矩阵。 */
+function scaleTouch(touch: Rect, from: Rect, to: Rect): Rect {
+    const sx = to[2] / Math.max(1, from[2]);
+    const sy = to[3] / Math.max(1, from[3]);
+    return [
+        to[0] + (touch[0] - from[0]) * sx,
+        to[1] + (touch[1] - from[1]) * sy,
+        Math.max(1, touch[2] * sx),
+        Math.max(1, touch[3] * sy),
+    ];
+}
+
+/** 兼容多键编辑器的“叠加”按钮：0=X 1=Y 2=宽 3=高。 */
 export async function nudgeSelected(axis: number) {
     const delta = state.op.multiDelta.split(',').map(value => Number(value) || 0);
     const value = delta[axis] || 0;
     if (!value) {
         return;
     }
-    if (state.variant === 'original') {
-        await setVariant('working');
+    if (axis === 0) {
+        await moveKeys(value, 0);
+    } else if (axis === 1) {
+        await moveKeys(0, value);
+    } else if (axis === 2) {
+        await resizeKeys(value, 0);
+    } else if (axis === 3) {
+        await resizeKeys(0, value);
     }
-    for (const name of state.op.multiKeys) {
-        const key = state.workingDocs.board[name];
-        if (!key?.VIEW_RECT) {
-            continue;
-        }
-        const rect = key.VIEW_RECT.split(',').map(item => Number(item) || 0);
-        if (rect.length < 4) {
-            continue;
-        }
-        rect[axis] += value;
-        key.VIEW_RECT = rect.join(',');
-    }
-    const path = state.docPaths.board || state.roles?.board || '';
-    if (path) {
-        state.docsByPath[path] = state.workingDocs.board;
-        updateFileDirty(path, true);
-        scheduleFlush(path);
-    }
-    saveOp();
-    rebuildSoon();
 }
 
 export function setMultiDelta(value: string) {

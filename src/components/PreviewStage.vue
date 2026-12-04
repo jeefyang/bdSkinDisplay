@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import PhonePreview from './PhonePreview.vue';
-import { saveOp, state } from '../core/state';
+import { moveKeys, resizeKeys, saveOp, state } from '../core/state';
 
 const stage = ref<HTMLDivElement | null>(null);
 const stageSize = reactive({ w: 0, h: 0 });
@@ -89,6 +89,47 @@ function stopDrag() {
     dragging.value = false;
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    if (!el) {
+        return false;
+    }
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+function onKeydown(event: KeyboardEvent) {
+    const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+    if (!arrows.includes(event.key)) {
+        return;
+    }
+    if (state.picker || state.importConflict || state.health?.open) {
+        return;
+    }
+    if (state.op.mode !== 'key' && state.op.mode !== 'multi') {
+        return;
+    }
+    if (!state.op.selectedKey && !state.op.multiKeys.length) {
+        return;
+    }
+    const targetEl = event.target as HTMLElement | null;
+    if (targetEl && targetEl !== document.body && !targetEl.closest('.stage')) {
+        return;
+    }
+    if (isEditableTarget(event.target)) {
+        return;
+    }
+    event.preventDefault();
+    const step = event.shiftKey ? 10 : 1;
+    const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+    const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+    if (event.ctrlKey || event.metaKey) {
+        void resizeKeys(dx, dy);
+    } else {
+        void moveKeys(dx, dy);
+    }
+}
+
 onMounted(() => {
     if (stage.value) {
         observer = new ResizeObserver(entries => {
@@ -105,12 +146,14 @@ onMounted(() => {
     }
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('keydown', onKeydown);
 });
 
 onBeforeUnmount(() => {
     observer?.disconnect();
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', stopDrag);
+    window.removeEventListener('keydown', onKeydown);
 });
 </script>
 

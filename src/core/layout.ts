@@ -10,26 +10,40 @@ function actualPath(manifest: ManifestEntry[], candidate: string): string {
     return hit ? hit.path : '';
 }
 
-export function findResDir(skinTop: string, manifest: ManifestEntry[]): string {
-    const cssDirs = [
+/**
+ * 找样式/资源目录。优先级（对应工具书）：
+ * 方向目录下的 res（port/res、land/res）→ 主题目录下的 res → 根 res → 任意含 css 的 res。
+ * 传入 preferDir 时必须优先命中，否则横竖屏会共用同一份 default.css。
+ */
+export function findResDir(skinTop: string, manifest: ManifestEntry[], preferDir = ''): string {
+    const resDirs = [
         ...new Set(
             manifest
-                .filter(entry => /\.css$/i.test(entry.path))
-                .map(entry => dirname(entry.path))
-                .filter(dir => basename(dir).toLowerCase() === 'res'),
+                .filter(entry => basename(dirname(entry.path)).toLowerCase() === 'res')
+                .map(entry => dirname(entry.path)),
         ),
     ];
-    const expected = joinPath(skinTop, 'res');
-    if (cssDirs.some(dir => dir.toLowerCase() === expected.toLowerCase())) {
-        return expected;
+    const hasCss = (dir: string) =>
+        manifest.some(entry => /\.css$/i.test(entry.path) && dirname(entry.path).toLowerCase() === dir.toLowerCase());
+    const ordered = [preferDir, joinPath(skinTop, 'res'), 'res'].filter(Boolean);
+    const findIn = (predicate: (dir: string) => boolean) =>
+        ordered
+            .map(candidate => resDirs.find(dir => dir.toLowerCase() === candidate.toLowerCase()))
+            .find((hit): hit is string => !!hit && predicate(hit));
+
+    const withCss = findIn(hasCss);
+    if (withCss) {
+        return withCss;
     }
-    if (cssDirs.some(dir => dir.toLowerCase() === 'res')) {
-        return 'res';
+    const any = findIn(() => true);
+    if (any) {
+        return any;
     }
+    const cssDirs = resDirs.filter(hasCss);
     if (cssDirs.length) {
         return cssDirs.sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
     }
-    return expected;
+    return joinPath(skinTop, 'res');
 }
 
 export function findCss(resDir: string, manifest: ManifestEntry[]): string {
@@ -101,7 +115,7 @@ export function detectLayout(manifest: ManifestEntry[], docs: Record<string, Ini
     const defaultBoard = pickDefaultBoard(boards);
     const boardDir = defaultBoard ? dirname(defaultBoard) : '';
     const topPrefix = boardDir ? dirname(boardDir) : '';
-    const resDir = findResDir(topPrefix, manifest);
+    const resDir = findResDir(topPrefix, manifest, boardDir ? joinPath(boardDir, 'res') : '');
     return {
         topPrefix,
         resDir,
@@ -120,7 +134,8 @@ export function rolePaths(
     const board = actualPath(manifest, boardPath) || boardPath;
     const boardDir = dirname(board);
     const skinTop = dirname(boardDir);
-    const resDir = findResDir(skinTop, manifest);
+    // 方向目录下的 res 优先：port/res 与 land/res 可能各有自己的 default.css。
+    const resDir = findResDir(skinTop, manifest, joinPath(boardDir, 'res'));
     const css = findCss(resDir, manifest);
     const genCandidate = joinPath(boardDir, 'gen.ini');
     const gen = actualPath(manifest, genCandidate);

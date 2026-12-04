@@ -53,15 +53,18 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 
 - `archive.ts`：`parseArchive` 用 JSZip 解压，跳过 `__MACOSX/`、`.DS_Store`、`Thumbs.db`、点开头条目；`importArchive` 识别布局、写 original 行；`exportSkin` 导出原始包或修改包。
 - `codec.ts`：`classifyFile` 判定 ini/text/image/audio/binary；文本先按严格 UTF-8 解码，失败回退 GB18030；编码时保留原 `eol` / `bom`。
-- `layout.ts`：board 候选 = 同目录有 `gen.ini` 且含 `[PANEL]`/`[KEY1]` 的 INI；评分偏好 `port`、`py_9.ini`。`resDir` 优先含 `.css` 的 `res`。cand/hint 由 board 的 `LAYOUT_NAME` 推导，大小写不敏感匹配。
+- `layout.ts`：board 候选 = 同目录有 `gen.ini` 且含 `[PANEL]`/`[KEY1]` 的 INI；评分偏好 `port`、`py_9.ini`。`resDir` 按「方向目录 → 主题目录 → 根目录」取第一个含 `.css` 的 `res`，所以 `port/res` 与 `land/res` 各自有 `default.css` 时不会串。cand/hint 由 board 的 `LAYOUT_NAME` 推导，大小写不敏感匹配。
 - `tree.ts`：`buildFileTree` 把 manifest 路径变成目录/文件树；`paths.ts` 统一 `joinPath` / 名称清洗 / 唯一名生成。
 - `vfs.ts`：当前皮肤上下文，负责 `readText` / `readBlob` / `assetUrl`；object URL 缓存的键包含 `${skinId}:${variant}:${assetRevision}`，切皮肤、切变体、覆盖、恢复时 `releaseAssets()`。
+- `lint.ts`：皮肤体检。检查 `*_NUM` 声明与实际段数、`_STYLE`/`POS_TYPE`/`STAT_STYLE`/`LAYOUT_NAME` 引用、空值、重复键、全角标点、换行符、切片重叠与越界、素材数量、`Token.txt`。只读当前变体，不改文件。
 
 ### 编辑与持久化
 
 - 表单字段定义集中在 `src/core/fields.ts`：`KEY_FIELDS` / `ICON_FIELDS` / `LIST_FIELDS` / `CAND_FIELDS` / `STYLE_FIELDS` / `OFFSET_FIELDS`。新增字段时同时改 `types.ts` 和对应编辑器的展示。
 - `setField(role, section, key, value)` 修改 `workingDocs` → `scheduleFlush(path)`（约 300ms 去抖）→ 写 working 行 → `rebuildView()`。**所有 INI 值都是字符串。**
 - 修改后文本与原文件相同则删除 working 行并清 dirty，避免无意义副本。
+- 几何编辑：预览里可直接拖动按键、拖八个手柄改 `VIEW_RECT`；选中后方向键 ±1、`Shift` ±10、`Ctrl+方向` 改宽高。`moveKeys` / `resizeKeys` / `setKeyRect` 会同步平移或等比缩放 `TOUCH_RECT`。
+- 结构编辑：`deleteKey` 删除后自动补位重排 `KEYn`，`duplicateKey` 追加到末尾，`renameKey` 改号；`syncCounts` 按实际段数回写 `KEY_NUM` / `TIP_NUM` / `OFFSET_NUM` / `ICON_NUM` / `STYLE_NUM`（`LIST_NUM` 表示可见格数，不自动改）。
 - 界面选项与选中项存 localStorage（`phoneUI`），不存 IndexedDB。
 - 导出：`exportVariant('original'|'working')`、`exportCurrentFile()`；未修改文件直接使用原始 Blob，字节不变。
 - 结构化编辑过的文件由 `jsonToIni` 重新生成，会丢注释和键顺序；这是已知取舍。
@@ -80,7 +83,8 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 - `SkinLibrary.vue`：拖拽区/文件选择、皮肤列表、重命名、删除、双版本导出、存储占用。
 - `FileTreePanel.vue`：文件树、筛选、dirty 标记、预览布局切换、单文件恢复/覆盖。
 - `ImportConflictDialog.vue`：同名包的覆盖 / 重命名 / 取消。
-- `AppHeader.vue`：皮肤名、修改数、`修改后 / 原始` 切换、导出菜单、侧栏开关。
+- `HealthDialog.vue`：皮肤体检结果，按错误/警告/提示分组，点击条目跳到对应文件或按键。
+- `AppHeader.vue`：皮肤名、修改数、`修改后 / 原始` 切换、体检入口、导出菜单、侧栏开关。
 - `SettingsPanel.vue`：状态补丁、候选字模拟、多选颜色、历史、全部恢复/覆盖、删除皮肤。
 - `PreviewStage.vue`：自适应缩放、Ctrl+滚轮缩放、空白处拖拽平移。
 - `PhonePreview.vue` / `LayerView.vue`：渲染模型与悬停切换。

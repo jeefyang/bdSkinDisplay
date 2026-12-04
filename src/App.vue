@@ -8,6 +8,7 @@ import PreviewStage from './components/PreviewStage.vue';
 import Inspector from './components/Inspector.vue';
 import PickerDialog from './components/PickerDialog.vue';
 import ImportConflictDialog from './components/ImportConflictDialog.vue';
+import HealthDialog from './components/HealthDialog.vue';
 import { importFiles, init, state } from './core/state';
 
 const dragging = ref(false);
@@ -118,6 +119,7 @@ onBeforeUnmount(() => {
         </div>
 
         <PickerDialog v-if="state.picker" />
+        <HealthDialog v-if="state.health.open" />
         <ImportConflictDialog />
 
         <div v-if="state.toast" class="toast" :class="state.toast.kind">

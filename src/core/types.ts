@@ -169,6 +169,25 @@ export interface HistoryItem {
     type: 'key' | 'icon';
 }
 
+export type IssueLevel = 'error' | 'warn' | 'info';
+
+export interface LintIssue {
+    id: string;
+    level: IssueLevel;
+    code: string;
+    path: string;
+    section?: string;
+    key?: string;
+    message: string;
+}
+
+export interface HealthState {
+    open: boolean;
+    running: boolean;
+    issues: LintIssue[];
+    checkedAt: number;
+}
+
 export interface PickerState {
     type: 'function' | 'status';
     title: string;

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { exportCurrentFile, exportVariant, setVariant, state } from '../core/state';
+import { exportCurrentFile, exportVariant, openHealth, setVariant, state } from '../core/state';
 import type { Variant } from '../core/types';
 
 const menuOpen = ref(false);
 const dirtyCount = computed(() => Object.keys(state.dirtyPaths).length);
+const errorCount = computed(() => state.health.issues.filter(issue => issue.level === 'error').length);
 
 function closeMenu(event: MouseEvent) {
     if (!(event.target as HTMLElement).closest('.export-menu')) {
@@ -68,6 +69,16 @@ function doExportFile() {
                 </div>
             </div>
 
+            <button
+                v-if="state.meta"
+                class="btn btn-sm panel-toggle"
+                :class="{ 'has-error': errorCount > 0 }"
+                :title="errorCount ? `有 ${errorCount} 个错误` : '检查皮肤规范'"
+                @click="openHealth"
+            >
+                体检{{ errorCount ? ` ${errorCount}` : '' }}
+            </button>
+
             <button class="btn btn-sm panel-toggle" :class="{ active: state.ui.left }" @click="state.ui.left = !state.ui.left">
                 文件
             </button>
@@ -77,3 +88,11 @@ function doExportFile() {
         </div>
     </header>
 </template>
+
+<style scoped>
+.panel-toggle.has-error {
+    color: var(--danger);
+    border-color: rgba(248, 113, 113, 0.4);
+    background: var(--danger-soft);
+}
+</style>

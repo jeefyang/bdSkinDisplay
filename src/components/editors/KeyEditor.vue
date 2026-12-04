@@ -2,9 +2,12 @@
 import { computed, ref, watch } from 'vue';
 import {
     currentFinalKey,
+    deleteKey,
+    duplicateKey,
     ensureKeySection,
     openPicker,
     rebuildView,
+    renameKey,
     saveOp,
     setField,
     state,
@@ -69,6 +72,34 @@ async function jumpTo() {
     saveOp();
     await rebuildView();
 }
+
+async function renameTo() {
+    const value = String(jump.value ?? '').trim();
+    if (!baseName.value || !/^\d+$/.test(value)) {
+        return;
+    }
+    if (await renameKey(baseName.value, `KEY${value}`)) {
+        jump.value = value;
+    }
+}
+
+async function copyKey() {
+    if (!baseName.value) {
+        return;
+    }
+    await duplicateKey(baseName.value);
+}
+
+async function removeKey() {
+    const name = baseName.value;
+    if (!name) {
+        return;
+    }
+    if (!window.confirm(`删除 ${name}？后面的按键编号会自动补位。`)) {
+        return;
+    }
+    await deleteKey(name);
+}
 </script>
 
 <template>
@@ -87,6 +118,13 @@ async function jumpTo() {
             <span class="file-row-label">按键编号</span>
             <input v-model="jump" class="input mono" @keyup.enter="jumpTo" />
             <button class="btn btn-sm" @click="jumpTo">跳转</button>
+            <button class="btn btn-sm btn-ghost" @click="renameTo">改号</button>
+        </div>
+
+        <div class="key-actions">
+            <button class="btn btn-sm btn-ghost" @click="copyKey">复制按键</button>
+            <button class="btn btn-sm btn-ghost danger" @click="removeKey">删除按键</button>
+            <span class="hint">拖动预览中的按键可移动，方向键 ±1（Shift ±10）</span>
         </div>
 
         <FieldRow
@@ -107,9 +145,26 @@ async function jumpTo() {
 <style scoped>
 .jump-row {
     display: grid;
-    grid-template-columns: 74px minmax(0, 1fr) auto;
+    grid-template-columns: 74px minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 8px;
     padding: 0 0 6px;
+}
+
+.key-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 0 0 8px;
+}
+
+.btn.danger {
+    color: var(--danger);
+}
+
+.btn.danger:hover {
+    border-color: rgba(248, 113, 113, 0.45);
+    background: var(--danger-soft);
 }
 </style>

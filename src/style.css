@@ -799,6 +799,37 @@ textarea.input:focus {
     cursor: pointer;
 }
 
+.keybox.draggable {
+    cursor: grab;
+    touch-action: none;
+}
+
+.keybox.draggable:active {
+    cursor: grabbing;
+}
+
+.handle {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    background: var(--accent);
+    border: 1px solid #fff;
+    border-radius: 2px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    z-index: 7;
+    touch-action: none;
+}
+
+.handle-nw { left: 0; top: 0; cursor: nwse-resize; }
+.handle-n { left: 50%; top: 0; cursor: ns-resize; }
+.handle-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.handle-e { left: 100%; top: 50%; cursor: ew-resize; }
+.handle-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.handle-s { left: 50%; top: 100%; cursor: ns-resize; }
+.handle-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.handle-w { left: 0; top: 50%; cursor: ew-resize; }
+
 .cellbox {
     pointer-events: auto;
 }
