@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import {
     currentFinalKey,
+    ensureKeySection,
     openPicker,
-    persistDoc,
     rebuildView,
     saveOp,
     setField,
@@ -60,15 +60,9 @@ async function jumpTo() {
         return;
     }
     const name = `KEY${value}`;
-    if (!state.docs.board[name]) {
-        if (!window.confirm(`${name} 不存在，要创建吗？`)) {
-            jump.value = baseName.value.replace(/^KEY/, '');
-            return;
-        }
-        state.docs.board[name] = {};
-        const panel = state.docs.board.PANEL ?? (state.docs.board.PANEL = {});
-        panel.KEY_NUM = String((Number(panel.KEY_NUM) || 0) + 1);
-        persistDoc('board');
+    if (!(await ensureKeySection(name))) {
+        jump.value = baseName.value.replace(/^KEY/, '');
+        return;
     }
     state.op.selectedKey = name;
     state.op.selectedIcon = '';

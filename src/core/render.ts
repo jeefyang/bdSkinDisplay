@@ -1,6 +1,6 @@
 import { hasNumbers, splitList, toNumberList } from './ini';
-import { piecesFromTag, rawPieceFromTag } from './images';
-import { getFinalKey } from './skin';
+import { piecesFromTag, rawPieceFromTag, type AssetSource } from './images';
+import { getFinalKey, mergeGenDefaults } from './skin';
 import type {
     AppOptions,
     IniDoc,
@@ -13,6 +13,11 @@ import type {
     StyleLayer,
     TextLayer,
 } from './types';
+
+export interface RenderAssets {
+    source: AssetSource;
+    resDir: string;
+}
 
 function cssColor(value: string | undefined | null): string {
     const raw = String(value ?? '').trim().replace(/^#/, '');
@@ -59,7 +64,7 @@ async function buildStyleLayer(
     viewW: number,
     viewH: number,
     docs: SkinDocs,
-    resUrl: string,
+    assets: RenderAssets,
     opts: LayerOptions = {},
 ): Promise<StyleLayer | null> {
     if (!styleTag) {
@@ -76,8 +81,8 @@ async function buildStyleLayer(
         nmTag = hlTag;
     }
     const [nm, hl] = await Promise.all([
-        piecesFromTag(resUrl, nmTag, viewW, viewH, opts.isBack),
-        piecesFromTag(resUrl, hlTag, viewW, viewH, opts.isBack),
+        piecesFromTag(assets.source, assets.resDir, nmTag, viewW, viewH, opts.isBack),
+        piecesFromTag(assets.source, assets.resDir, hlTag, viewW, viewH, opts.isBack),
     ]);
     const dx = opts.dx || 0;
     const dy = opts.dy || 0;
@@ -129,17 +134,17 @@ async function buildLayerList(
     viewW: number,
     viewH: number,
     docs: SkinDocs,
-    resUrl: string,
+    assets: RenderAssets,
     optsFor: (index: number) => LayerOptions,
     opts: LayerOptions = {},
 ): Promise<StyleLayer[]> {
     const layers = await Promise.all(
-        tags.map((tag, index) => buildStyleLayer(tag, viewW, viewH, docs, resUrl, { ...opts, ...optsFor(index) })),
+        tags.map((tag, index) => buildStyleLayer(tag, viewW, viewH, docs, assets, { ...opts, ...optsFor(index) })),
     );
     return layers.filter((l): l is StyleLayer => !!l);
 }
 
-async function buildPanel(docs: SkinDocs, resUrl: string) {
+async function buildPanel(docs: SkinDocs, assets: RenderAssets) {
     const panel = docs.board.PANEL;
     const size = panel ? toNumberList(panel.SIZE) : [];
     const w = hasNumbers(size) ? size[0] : 0;
@@ -148,11 +153,11 @@ async function buildPanel(docs: SkinDocs, resUrl: string) {
         return { layers: [] as StyleLayer[], w, h };
     }
     const tags = [panel.BACK_STYLE ?? '', ...splitList(panel.FORE_STYLE)];
-    const layers = await buildLayerList(tags, w, h, docs, resUrl, () => ({}), {});
+    const layers = await buildLayerList(tags, w, h, docs, assets, () => ({}), {});
     return { layers, w, h };
 }
 
-async function buildKeys(docs: SkinDocs, op: AppOptions, resUrl: string): Promise<RenderKey[]> {
+async function buildKeys(docs: SkinDocs, op: AppOptions, assets: RenderAssets): Promise<RenderKey[]> {
     const names = Object.keys(docs.board).filter(name => name.startsWith('KEY'));
     const built = await Promise.all(
         names.map(async (name): Promise<RenderKey | null> => {
@@ -170,7 +175,7 @@ async function buildKeys(docs: SkinDocs, op: AppOptions, resUrl: string): Promis
             const layers: StyleLayer[] = [];
 
             if (cur.BACK_STYLE) {
-                const layer = await buildStyleLayer(cur.BACK_STYLE, rect[2], rect[3], docs, resUrl, { isBack: true });
+                const layer = await buildStyleLayer(cur.BACK_STYLE, rect[2], rect[3], docs, assets, { isBack: true });
                 if (layer) {
                     layers.push(layer);
                 }
@@ -183,7 +188,7 @@ async function buildKeys(docs: SkinDocs, op: AppOptions, resUrl: string): Promis
                         continue;
                     }
                     const [dx, dy] = offsetOf(docs.gen, posTypes[i]);
-                    const layer = await buildStyleLayer(tags[i], rect[2], rect[3], docs, resUrl, { dx, dy });
+                    const layer = await buildStyleLayer(tags[i], rect[2], rect[3], docs, assets, { dx, dy });
                     if (layer) {
                         layers.push(layer);
                     }
@@ -195,7 +200,7 @@ async function buildKeys(docs: SkinDocs, op: AppOptions, resUrl: string): Promis
     return built.filter((k): k is RenderKey => !!k);
 }
 
-async function buildCells(docs: SkinDocs, resUrl: string): Promise<RenderCell[]> {
+async function buildCells(docs: SkinDocs, assets: RenderAssets): Promise<RenderCell[]> {
     const list = docs.board.LIST;
     if (!list) {
         return [];
@@ -231,7 +236,7 @@ async function buildCells(docs: SkinDocs, resUrl: string): Promise<RenderCell[]>
         }
         const layers: StyleLayer[] = [];
         if (list.CELL_STYLE) {
-            const layer = await buildStyleLayer(list.CELL_STYLE, cellSize[0], cellSize[1], docs, resUrl);
+            const layer = await buildStyleLayer(list.CELL_STYLE, cellSize[0], cellSize[1], docs, assets);
             if (layer) {
                 layers.push(layer);
             }
@@ -260,7 +265,7 @@ async function buildIcon(
     name: string,
     docs: SkinDocs,
     op: AppOptions,
-    resUrl: string,
+    assets: RenderAssets,
     candW: number,
     candH: number,
 ): Promise<RenderIcon | null> {
@@ -310,7 +315,7 @@ async function buildIcon(
             [css.NM_IMG, nm],
             [css.HL_IMG, hl],
         ] as const) {
-            const piece = await rawPieceFromTag(resUrl, imageTag);
+            const piece = await rawPieceFromTag(assets.source, assets.resDir, imageTag);
             if (!piece) {
                 continue;
             }
@@ -352,7 +357,7 @@ async function buildIcon(
     };
 }
 
-async function buildCand(docs: SkinDocs, op: AppOptions, resUrl: string) {
+async function buildCand(docs: SkinDocs, op: AppOptions, assets: RenderAssets) {
     const cfg = docs.board.CAND;
     const rect = cfg ? toNumberList(cfg.VIEW_RECT) : [];
     const w = hasNumbers(rect) && rect.length >= 4 ? rect[2] : 0;
@@ -364,7 +369,7 @@ async function buildCand(docs: SkinDocs, op: AppOptions, resUrl: string) {
     const cand = docs.cand.CAND;
     const layers: StyleLayer[] = [];
     if (cand.BACK_STYLE) {
-        const layer = await buildStyleLayer(cand.BACK_STYLE, w, h, docs, resUrl, { isBack: true, isCand: true });
+        const layer = await buildStyleLayer(cand.BACK_STYLE, w, h, docs, assets, { isBack: true, isCand: true });
         if (layer) {
             layers.push(layer);
         }
@@ -374,7 +379,7 @@ async function buildCand(docs: SkinDocs, op: AppOptions, resUrl: string) {
             if (!tag) {
                 continue;
             }
-            const layer = await buildStyleLayer(tag, w, h, docs, resUrl, { isCand: true });
+            const layer = await buildStyleLayer(tag, w, h, docs, assets, { isCand: true });
             if (layer) {
                 layers.push(layer);
             }
@@ -382,21 +387,22 @@ async function buildCand(docs: SkinDocs, op: AppOptions, resUrl: string) {
     }
 
     const names = Object.keys(docs.cand).filter(name => name.startsWith('ICON'));
-    const built = await Promise.all(names.map(name => buildIcon(name, docs, op, resUrl, w, h)));
+    const built = await Promise.all(names.map(name => buildIcon(name, docs, op, assets, w, h)));
     return { x, w, h, layers, icons: built.filter((i): i is RenderIcon => !!i) };
 }
 
-export async function buildView(docs: SkinDocs, op: AppOptions): Promise<RenderModel> {
-    const resUrl = [op.dirBase, op.resDir]
-        .map(part => String(part ?? '').trim().replace(/^\.\//, '').replace(/^\/+|\/+$/g, ''))
-        .filter(Boolean)
-        .join('/');
+export async function buildView(
+    docs: SkinDocs,
+    op: AppOptions,
+    assets: RenderAssets,
+): Promise<RenderModel> {
+    const viewDocs: SkinDocs = { ...docs, board: mergeGenDefaults(docs.board, docs.gen) };
 
-    const panel = await buildPanel(docs, resUrl);
+    const panel = await buildPanel(viewDocs, assets);
     const [keys, cells, cand] = await Promise.all([
-        buildKeys(docs, op, resUrl),
-        buildCells(docs, resUrl),
-        buildCand(docs, op, resUrl),
+        buildKeys(viewDocs, op, assets),
+        buildCells(viewDocs, assets),
+        buildCand(viewDocs, op, assets),
     ]);
 
     let panelW = panel.w;

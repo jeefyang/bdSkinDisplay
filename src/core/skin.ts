@@ -1,18 +1,11 @@
-import { iniToJson } from './ini';
 import { loadJson } from './storage';
-import type { AppOptions, DocName, IniDoc, SkinDocs, SkinUrls } from './types';
+import type { AppOptions, DocName, IniDoc, SkinDocs } from './types';
 
-const STORAGE_KEY = 'phoneOP';
+const STORAGE_KEY = 'phoneUI';
+const LEGACY_KEY = 'phoneOP';
 
 export function defaultOptions(): AppOptions {
     return {
-        dirBase: '20251217',
-        resDir: 'res',
-        cssDir: 'res',
-        cssName: 'default.css',
-        boardDir: 'port',
-        boardName: 'py_9.ini',
-        genName: 'gen.ini',
         isPersist: false,
         isStatus: false,
         curStatus: 'S4',
@@ -26,70 +19,34 @@ export function defaultOptions(): AppOptions {
     };
 }
 
-function cleanPart(part: string | undefined | null): string {
-    return String(part ?? '')
-        .trim()
-        .replace(/^\.\//, '')
-        .replace(/^\/+/, '')
-        .replace(/\/+$/, '');
-}
-
-export function normalizeBase(base: string): string {
-    return cleanPart(base);
-}
-
-export function joinPath(...parts: (string | undefined | null)[]): string {
-    return parts.map(cleanPart).filter(Boolean).join('/');
-}
-
-export function buildUrls(op: AppOptions): SkinUrls {
-    const base = normalizeBase(op.dirBase);
-    const res = joinPath(base, op.resDir);
-    const boardDir = joinPath(base, op.boardDir);
-    return {
-        base,
-        res,
-        boardDir,
-        css: joinPath(base, op.cssDir, op.cssName),
-        board: joinPath(boardDir, op.boardName),
-        gen: joinPath(boardDir, op.genName),
-        cand: '',
-        hint: '',
-    };
-}
-
-function migrateOptions(raw: Partial<AppOptions> & Record<string, unknown>): AppOptions {
-    const op: AppOptions = { ...defaultOptions(), ...raw } as AppOptions;
-    const legacy = raw as Record<string, unknown>;
-    const legacyBase = String(raw.dirBase ?? '');
-    if (legacyBase.includes('public')) {
-        const stripped = legacyBase.replace(/^\.?\/*public\/?/, '').replace(/^\/+/, '');
-        op.dirBase = stripped || '20251217';
+export function migrateOptions(raw: Record<string, unknown>): AppOptions {
+    const op = defaultOptions();
+    for (const key of Object.keys(op) as (keyof AppOptions)[]) {
+        if (key in raw) {
+            (op as unknown as Record<string, unknown>)[key] = raw[key];
+        }
     }
-    if (!op.dirBase) {
-        op.dirBase = defaultOptions().dirBase;
+    if (!op.selectedKey && typeof raw.selectSingleKey === 'string') {
+        op.selectedKey = raw.selectSingleKey;
     }
-    if (!op.selectedKey && typeof legacy.selectSingleKey === 'string') {
-        op.selectedKey = legacy.selectSingleKey;
+    if (!op.selectedIcon && raw.selectSingleType === 'icon' && typeof raw.selectSingleKey === 'string') {
+        op.selectedIcon = raw.selectSingleKey;
     }
-    if (!op.selectedIcon && legacy.selectSingleType === 'icon' && typeof legacy.selectSingleKey === 'string') {
-        op.selectedIcon = legacy.selectSingleKey;
+    if ((!Array.isArray(op.multiKeys) || !op.multiKeys.length) && Array.isArray(raw.selectMultiKeyList)) {
+        op.multiKeys = raw.selectMultiKeyList.filter((value): value is string => typeof value === 'string');
     }
-    if ((!Array.isArray(op.multiKeys) || !op.multiKeys.length) && Array.isArray(legacy.selectMultiKeyList)) {
-        op.multiKeys = legacy.selectMultiKeyList.filter((v): v is string => typeof v === 'string');
-    }
-    if (typeof legacy.selecthlKeyColor === 'string' && !legacy.highlightColor) {
-        const color = legacy.selecthlKeyColor.trim();
+    if (typeof raw.selecthlKeyColor === 'string' && !raw.highlightColor) {
+        const color = raw.selecthlKeyColor.trim();
         op.highlightColor = color.startsWith('#') ? color : `#${color}`;
     }
-    if (typeof legacy.multiAdd === 'string' && !legacy.multiDelta) {
-        op.multiDelta = legacy.multiAdd;
+    if (typeof raw.multiAdd === 'string' && !raw.multiDelta) {
+        op.multiDelta = raw.multiAdd;
     }
-    const legacyMode = String(legacy.opSwitchKey ?? '');
+    const legacyMode = String(raw.opSwitchKey ?? '');
     if (legacyMode === 'multiKey') {
         op.mode = 'multi';
     } else if (legacyMode === 'key') {
-        op.mode = legacy.selectSingleType === 'icon' ? 'icon' : 'key';
+        op.mode = raw.selectSingleType === 'icon' ? 'icon' : 'key';
     } else if (legacyMode === 'list' || legacyMode === 'cand') {
         op.mode = legacyMode;
     }
@@ -99,93 +56,54 @@ function migrateOptions(raw: Partial<AppOptions> & Record<string, unknown>): App
     if (!Array.isArray(op.multiKeys)) {
         op.multiKeys = [];
     }
-    if (!op.curStatus) {
-        op.curStatus = 'S4';
-    }
-    if (!Number.isFinite(op.zoom) || op.zoom < 0) {
-        op.zoom = 0;
-    }
+    op.curStatus = String(op.curStatus || 'S4');
     op.selectedKey = String(op.selectedKey ?? '');
     op.selectedIcon = String(op.selectedIcon ?? '');
     op.highlightColor = String(op.highlightColor || '#22d3a6');
     op.multiDelta = String(op.multiDelta || '1,1,1,1');
+    op.zoom = Number.isFinite(op.zoom) && op.zoom >= 0 ? op.zoom : 0;
+    op.isStatus = !!op.isStatus;
+    op.isPersist = !!op.isPersist;
     return op;
 }
 
 export function loadOptions(): AppOptions {
-    const cached = loadJson<Record<string, unknown>>(STORAGE_KEY);
-    return migrateOptions((cached ?? {}) as Partial<AppOptions>);
+    const cached =
+        loadJson<Record<string, unknown>>(STORAGE_KEY) ??
+        loadJson<Record<string, unknown>>(LEGACY_KEY) ??
+        {};
+    return migrateOptions(cached);
 }
 
-export function optionsStorageKey() {
+export function optionsStorageKey(): string {
     return STORAGE_KEY;
 }
 
-async function loadDoc(url: string, ignoreCache: boolean): Promise<IniDoc> {
-    if (!ignoreCache) {
-        const cached = loadJson<IniDoc>(url);
-        if (cached && typeof cached === 'object') {
-            return cached;
-        }
+/**
+ * 把 gen.ini 的 PANEL/INPUT/CAND/HINT/MORE/LIST 作为默认值合并进键盘表。
+ * 返回新对象，不修改传入的 board，避免把默认值写回原文件。
+ */
+export function mergeGenDefaults(board: IniDoc, gen: IniDoc): IniDoc {
+    const out: IniDoc = {};
+    for (const section of Object.keys(board ?? {})) {
+        out[section] = { ...board[section] };
     }
-    const res = await fetch(url);
-    if (!res.ok) {
-        throw new Error(`无法加载 ${url}（HTTP ${res.status}）`);
-    }
-    return iniToJson(await res.text());
-}
-
-async function loadOptional(url: string, ignoreCache: boolean): Promise<IniDoc> {
-    try {
-        return await loadDoc(url, ignoreCache);
-    } catch (err) {
-        console.warn(err);
-        return {};
-    }
-}
-
-function mergeGenDefaults(board: IniDoc, gen: IniDoc) {
     const sections = ['PANEL', 'INPUT', 'CAND', 'HINT', 'MORE', 'LIST'];
     for (const section of sections) {
-        if (!gen[section] || !board[section]) {
+        const defaults = gen?.[section];
+        if (!defaults) {
             continue;
         }
-        for (const key of Object.keys(gen[section])) {
-            if (board[section][key] == null) {
-                board[section][key] = gen[section][key];
+        if (!out[section]) {
+            out[section] = {};
+        }
+        for (const key of Object.keys(defaults)) {
+            if (out[section][key] == null) {
+                out[section][key] = defaults[key];
             }
         }
     }
-}
-
-export interface LoadedSkin {
-    docs: SkinDocs;
-    urls: SkinUrls;
-}
-
-export async function loadSkin(op: AppOptions, ignoreCache = false): Promise<LoadedSkin> {
-    const urls = buildUrls(op);
-    const [css, board, gen] = await Promise.all([
-        loadDoc(urls.css, ignoreCache),
-        loadDoc(urls.board, ignoreCache),
-        loadDoc(urls.gen, ignoreCache),
-    ]);
-    mergeGenDefaults(board, gen);
-
-    const candName = board.CAND?.LAYOUT_NAME;
-    const hintName = board.HINT?.LAYOUT_NAME;
-    urls.cand = candName ? joinPath(urls.boardDir, `${candName}.cnd`) : '';
-    urls.hint = hintName ? joinPath(urls.boardDir, `${hintName}.pop`) : '';
-
-    const [cand, hint] = await Promise.all([
-        urls.cand ? loadOptional(urls.cand, ignoreCache) : Promise.resolve({}),
-        urls.hint ? loadOptional(urls.hint, ignoreCache) : Promise.resolve({}),
-    ]);
-
-    return {
-        docs: { css, board, gen, cand, hint },
-        urls,
-    };
+    return out;
 }
 
 export function getFinalKey(

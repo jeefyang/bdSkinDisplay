@@ -1,28 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { persistDoc, rebuildView, setField, state } from '../../core/state';
+import { createListSection, setField, state } from '../../core/state';
 import { LIST_FIELDS } from '../../core/fields';
+import type { DocName } from '../../core/types';
 import FieldRow from '../FieldRow.vue';
 
-const section = computed(() => state.docs.board.LIST ?? null);
+const section = computed(() => state.docs.board.LIST ?? state.docs.gen.LIST ?? null);
+const owner = computed<DocName>(() => (state.docs.board.LIST ? 'board' : 'gen'));
 
 function update(key: string, value: string) {
-    setField('board', 'LIST', key, value);
+    setField(owner.value, 'LIST', key, value);
 }
 
 async function createList() {
-    state.docs.board.LIST = {
-        CELL_STYLE: '',
-        CELL_SIZE: '144,102',
-        POS: '0,0',
-        TYPE: '0',
-        LIST_NUM: '5',
-        LIST_ORDER: '0',
-        NAMES: '， 。 ？ ！',
-        PADDING: '0,0,0,0',
-    };
-    persistDoc('board');
-    await rebuildView();
+    await createListSection();
 }
 </script>
 
@@ -43,7 +34,7 @@ async function createList() {
             />
         </template>
         <div v-else class="inspector-empty">
-            当前键盘表没有 <span class="mono">[LIST]</span> 段。<br />
+            当前键盘表和 gen.ini 都没有 <span class="mono">[LIST]</span> 段。<br />
             可以创建一个最小可用的列表配置。
             <div style="margin-top: 12px">
                 <button class="btn btn-primary btn-sm" @click="createList">创建 [LIST] 段</button>

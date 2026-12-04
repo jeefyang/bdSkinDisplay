@@ -1,5 +1,13 @@
 import { iniToJson } from './ini';
+import { joinPath } from './paths';
 import type { IniDoc, Piece } from './types';
+
+export interface AssetSource {
+    /** 皮肤 id + 变体 + assetRevision，用于让缓存随皮肤/覆盖操作失效。 */
+    cacheKey: string;
+    readText(path: string): Promise<string | null>;
+    readBlob(path: string): Promise<Blob | null>;
+}
 
 interface Asset {
     url: string;
@@ -12,42 +20,54 @@ interface Asset {
 const assetCache = new Map<string, Promise<Asset>>();
 const cutCache = new Map<string, string>();
 const pieceCache = new Map<string, Promise<Piece[]>>();
-
-async function fetchText(url: string): Promise<string> {
-    const res = await fetch(url);
-    if (!res.ok) {
-        throw new Error(`无法加载 ${url}（HTTP ${res.status}）`);
-    }
-    return res.text();
-}
+const objectUrls = new Set<string>();
 
 function loadImage(url: string): Promise<HTMLImageElement> {
     return new Promise((resolve, reject) => {
         const img = new Image();
         img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error(`无法加载图片 ${url}`));
+        img.onerror = () => reject(new Error('无法解码图片'));
         img.src = url;
     });
 }
 
-function loadAsset(pngUrl: string): Promise<Asset> {
-    const cached = assetCache.get(pngUrl);
+function loadAsset(source: AssetSource, path: string): Promise<Asset> {
+    const key = `${source.cacheKey}|${path}`;
+    const cached = assetCache.get(key);
     if (cached) {
         return cached;
     }
     const task = (async () => {
-        const tilUrl = pngUrl.replace(/\.png$/i, '.til');
-        const [img, tilText] = await Promise.all([loadImage(pngUrl), fetchText(tilUrl)]);
-        return {
-            url: pngUrl,
-            img,
-            w: img.naturalWidth,
-            h: img.naturalHeight,
-            til: iniToJson(tilText),
-        };
+        const blob = await source.readBlob(path);
+        if (!blob) {
+            throw new Error(`缺少图片 ${path}`);
+        }
+        const url = URL.createObjectURL(blob);
+        objectUrls.add(url);
+        try {
+            const img = await loadImage(url);
+            const tilPath = path.replace(/\.png$/i, '.til');
+            let tilText: string | null = null;
+            try {
+                tilText = await source.readText(tilPath);
+            } catch {
+                tilText = null;
+            }
+            return {
+                url,
+                img,
+                w: img.naturalWidth,
+                h: img.naturalHeight,
+                til: tilText ? iniToJson(tilText) : {},
+            };
+        } catch (err) {
+            objectUrls.delete(url);
+            URL.revokeObjectURL(url);
+            throw err;
+        }
     })();
-    assetCache.set(pngUrl, task);
-    task.catch(() => assetCache.delete(pngUrl));
+    assetCache.set(key, task);
+    task.catch(() => assetCache.delete(key));
     return task;
 }
 
@@ -72,29 +92,30 @@ function cut(asset: Asset, x: number, y: number, w: number, h: number): string {
 
 /** 按 til 的九宫格定义，把一张切片铺到目标尺寸。 */
 async function buildPieces(
-    pngUrl: string,
+    source: AssetSource,
+    pngPath: string,
     index: string | number,
     targetW: number,
     targetH: number,
     isBack: boolean,
 ): Promise<Piece[]> {
-    const key = `${pngUrl}|${index}|${targetW}x${targetH}|${isBack ? 1 : 0}`;
+    const key = `${source.cacheKey}|${pngPath}|${index}|${targetW}x${targetH}|${isBack ? 1 : 0}`;
     const cached = pieceCache.get(key);
     if (cached) {
         return cached;
     }
     const task = (async () => {
-        const asset = await loadAsset(pngUrl);
+        const asset = await loadAsset(source, pngPath);
         const til = asset.til[`IMG${index}`];
         if (!til) {
-            console.warn(`缺少切片 IMG${index}：${pngUrl}`);
+            console.warn(`缺少切片 IMG${index}：${pngPath}`);
             return [];
         }
-        const source = String(til.SOURCE_RECT ?? '').split(',').map(Number);
-        if (source.length < 4 || source.some(n => !Number.isFinite(n))) {
+        const sourceRect = String(til.SOURCE_RECT ?? '').split(',').map(Number);
+        if (sourceRect.length < 4 || sourceRect.some(n => !Number.isFinite(n))) {
             return [];
         }
-        const [sX, sY, sW, sH] = source;
+        const [sX, sY, sW, sH] = sourceRect;
         let innerStr = til.INNER_RECT;
         if (isBack && !innerStr) {
             innerStr = til.SOURCE_RECT;
@@ -154,7 +175,8 @@ export function parseImageTag(value: string | undefined | null): { name: string;
 }
 
 export async function piecesFromTag(
-    resUrl: string,
+    source: AssetSource,
+    resDir: string,
     tag: string | undefined | null,
     targetW: number,
     targetH: number,
@@ -164,9 +186,9 @@ export async function piecesFromTag(
     if (!parsed) {
         return [];
     }
-    const pngUrl = `${resUrl}/${parsed.name}.png`;
+    const pngPath = joinPath(resDir, `${parsed.name}.png`);
     try {
-        return await buildPieces(pngUrl, parsed.index, targetW, targetH, isBack);
+        return await buildPieces(source, pngPath, parsed.index, targetW, targetH, isBack);
     } catch (err) {
         console.warn(err);
         return [];
@@ -175,7 +197,8 @@ export async function piecesFromTag(
 
 /** 不做九宫格拉伸，直接按 SOURCE_RECT 取一张原图（图标使用）。 */
 export async function rawPieceFromTag(
-    resUrl: string,
+    source: AssetSource,
+    resDir: string,
     tag: string | undefined | null,
 ): Promise<Piece | null> {
     const parsed = parseImageTag(tag);
@@ -183,7 +206,7 @@ export async function rawPieceFromTag(
         return null;
     }
     try {
-        const asset = await loadAsset(`${resUrl}/${parsed.name}.png`);
+        const asset = await loadAsset(source, joinPath(resDir, `${parsed.name}.png`));
         const til = asset.til[`IMG${parsed.index}`];
         if (!til) {
             return null;
@@ -204,4 +227,8 @@ export function clearImageCache() {
     assetCache.clear();
     cutCache.clear();
     pieceCache.clear();
+    for (const url of objectUrls) {
+        URL.revokeObjectURL(url);
+    }
+    objectUrls.clear();
 }

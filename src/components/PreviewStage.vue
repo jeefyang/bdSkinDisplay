@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
             </template>
             <template v-else>
                 <div class="title">还没有可预览的皮肤</div>
-                <div class="detail">{{ state.error || '在左侧确认文件路径，然后点击「加载」重新读取。' }}</div>
+                <div class="detail">{{ state.error || '把 .bds / .zip 拖进页面，或点击左侧「选择文件」。' }}</div>
             </template>
         </div>
 

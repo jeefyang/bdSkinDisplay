@@ -9,6 +9,9 @@ const emit = defineEmits<{ (e: 'close'): void }>();
 
 const name = computed(() => `STYLE${props.id}`);
 const data = computed(() => state.docs.css[name.value] ?? {});
+const targetPath = computed(() => state.docPaths.css || state.roles?.css || '');
+const showTarget = computed(() => !!targetPath.value && targetPath.value !== state.activePath);
+const targetDirty = computed(() => !!targetPath.value && !!state.dirtyPaths[targetPath.value]);
 const copyTo = ref('');
 const copyFrom = ref('');
 
@@ -36,6 +39,11 @@ async function doCopyFrom() {
         <div class="se-head">
             <span class="se-title">{{ name }}</span>
             <button class="btn btn-sm btn-ghost" @click="emit('close')">收起</button>
+        </div>
+        <div v-if="showTarget" class="se-target" :title="`样式写入 ${targetPath}`">
+            <span>写入</span>
+            <span class="se-target-path">{{ targetPath }}</span>
+            <span class="chip" :class="{ dirty: targetDirty }">{{ targetDirty ? '已修改' : '未修改' }}</span>
         </div>
 
         <FieldRow
@@ -75,13 +83,40 @@ async function doCopyFrom() {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     margin-bottom: 4px;
 }
 
 .se-title {
+    flex: none;
     color: var(--accent);
     font-family: var(--mono);
     font-size: 12px;
+}
+
+.se-target {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 6px;
+    color: var(--faint);
+    font-size: 11px;
+}
+
+.se-target-path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+}
+
+.se-target .chip {
+    flex: none;
+    height: 20px;
+    padding: 0 6px;
+    font-size: 10.5px;
 }
 
 .copy-row {

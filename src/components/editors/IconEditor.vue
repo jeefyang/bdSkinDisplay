@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import {
     currentFinalKey,
+    ensureIconSection,
     openPicker,
-    persistDoc,
     rebuildView,
     saveOp,
     setField,
@@ -60,15 +60,9 @@ async function jumpTo() {
         return;
     }
     const name = `ICON${value}`;
-    if (!state.docs.cand[name]) {
-        if (!window.confirm(`${name} 不存在，要创建吗？`)) {
-            jump.value = baseName.value.replace(/^ICON/, '');
-            return;
-        }
-        state.docs.cand[name] = {};
-        const cand = state.docs.cand.CAND ?? (state.docs.cand.CAND = {});
-        cand.ICON_NUM = String((Number(cand.ICON_NUM) || 0) + 1);
-        persistDoc('cand');
+    if (!(await ensureIconSection(name))) {
+        jump.value = baseName.value.replace(/^ICON/, '');
+        return;
     }
     state.op.selectedIcon = name;
     state.op.selectedKey = '';

@@ -4,15 +4,10 @@ export type IniDoc = Record<string, IniSection>;
 export type Mode = 'list' | 'cand' | 'key' | 'icon' | 'multi';
 export type DocName = 'css' | 'board' | 'gen' | 'cand' | 'hint';
 
+export type Variant = 'original' | 'working';
+export type FileKind = 'ini' | 'text' | 'image' | 'audio' | 'binary';
+
 export interface AppOptions {
-    /** 皮肤根目录，相对 index.html / public 根 */
-    dirBase: string;
-    resDir: string;
-    cssDir: string;
-    cssName: string;
-    boardDir: string;
-    boardName: string;
-    genName: string;
     /** 是否模拟“有候选字”状态 */
     isPersist: boolean;
     /** 是否启用状态补丁 */
@@ -37,18 +32,67 @@ export interface SkinDocs {
     hint: IniDoc;
 }
 
-export interface SkinUrls {
-    css: string;
+export interface ManifestEntry {
+    path: string;
+    kind: 'text' | 'binary';
+    size: number;
+}
+
+export interface SkinMeta {
+    id: string;
+    name: string;
+    nameKey: string;
+    sourceName: string;
+    createdAt: number;
+    updatedAt: number;
+    topPrefix: string;
+    boardPath: string;
+    assetRevision: number;
+    manifest: ManifestEntry[];
+}
+
+export interface SkinFileMeta extends ManifestEntry {
+    dirty: boolean;
+}
+
+export interface SkinFileRecord {
+    skinId: string;
+    variant: Variant;
+    path: string;
+    kind: 'text' | 'binary';
+    blob: Blob;
+    text: string | null;
+    encoding: 'utf-8' | 'gb18030';
+    eol: '\n' | '\r\n';
+    bom: boolean;
+    size: number;
+}
+
+export interface BoardCandidate {
+    path: string;
+    dir: string;
+    orientation: 'port' | 'land' | 'other';
+    theme: string;
+}
+
+export interface LayoutInfo {
+    topPrefix: string;
+    resDir: string;
+    cssPath: string;
+    boards: BoardCandidate[];
+    defaultBoard: string;
+    warnings: string[];
+}
+
+export interface RolePaths {
     board: string;
     gen: string;
+    css: string;
     cand: string;
     hint: string;
-    /** 皮肤根目录 */
-    base: string;
-    /** 素材目录 */
-    res: string;
-    /** 键盘文件所在目录 */
     boardDir: string;
+    skinTop: string;
+    resDir: string;
 }
 
 export interface Piece {

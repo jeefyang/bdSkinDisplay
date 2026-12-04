@@ -2,10 +2,17 @@
 import { computed, ref, watch } from 'vue';
 import {
     clearHistory,
+    clearLibrary,
+    deleteSkin,
+    exportVariant,
     notify,
     openPicker,
+    overwriteOriginal,
     rebuildView,
+    restoreAll,
     saveOp,
+    selectIcon,
+    selectKey,
     state,
 } from '../core/state';
 import type { HistoryItem } from '../core/types';
@@ -63,15 +70,16 @@ function setHighlightText(event: Event) {
 function pickHistory(item: HistoryItem) {
     if (item.type === 'key') {
         state.op.mode = 'key';
-        state.op.selectedKey = item.key;
         state.op.selectedIcon = '';
+        selectKey(item.key);
     } else {
         state.op.mode = 'icon';
-        state.op.selectedIcon = item.key;
         state.op.selectedKey = '';
+        selectIcon(item.key);
     }
-    saveOp();
 }
+
+const dirtyCount = computed(() => Object.keys(state.dirtyPaths).length);
 
 const stats = computed(() => {
     const view = state.view;
@@ -142,6 +150,30 @@ function copyStatus() {
                 <span><b>{{ stats.icons }}</b> 图标</span>
                 <span><b>{{ stats.cells }}</b> 列表格</span>
             </div>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <span class="card-title">皮肤数据</span>
+            <span v-if="dirtyCount" class="chip dirty" style="margin-left: auto">{{ dirtyCount }} 处修改</span>
+        </div>
+        <div class="card-body">
+            <div class="action-grid">
+                <button class="btn btn-sm" :disabled="!dirtyCount" @click="restoreAll">全部恢复原始</button>
+                <button class="btn btn-sm" :disabled="!dirtyCount" @click="overwriteOriginal()">全部覆盖原始</button>
+                <button class="btn btn-sm" :disabled="!state.activeId" @click="exportVariant('working')">导出修改包</button>
+                <button class="btn btn-sm" :disabled="!state.activeId" @click="exportVariant('original')">导出原始包</button>
+                <button class="btn btn-sm btn-danger" :disabled="!state.activeId" @click="deleteSkin(state.activeId)">
+                    删除当前皮肤
+                </button>
+                <button class="btn btn-sm btn-danger" :disabled="!state.library.length" @click="clearLibrary">
+                    清空全部数据
+                </button>
+            </div>
+            <p class="hint" style="margin: 10px 0 0">
+                原始快照一直保留；只有点「覆盖原始」才会替换。未修改的文件导出时保持原始字节。
+            </p>
         </div>
     </section>
 

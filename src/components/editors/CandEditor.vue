@@ -32,7 +32,7 @@ function update(key: string, value: string) {
         </template>
         <div v-else class="inspector-empty">
             键盘表里的 <span class="mono">[CAND].LAYOUT_NAME</span> 没有指向可读取的 .cnd 文件。<br />
-            检查左侧「候选框」路径，或清掉候选框缓存后重新加载。
+            检查键盘表的 LAYOUT_NAME，或在文件树里选择候选框文件。
         </div>
     </div>
 </template>

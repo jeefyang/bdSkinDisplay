@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目定位
 
-百度手机输入法皮肤（`.bds` / `.ini` / `.cnd` / `.pop` / `.css`）的可视化查看与改造工具。Vite + Vue 3 + TypeScript，无路由、无状态库。
+百度手机输入法皮肤（`.bds` / `.zip` / `.ini` / `.cnd` / `.pop` / `.css`）的可视化查看与改造工具。Vite + Vue 3 + TypeScript，无路由、无状态库。
 
-主要用途是制作**左手布局皮肤**：官方皮肤模板按右手习惯排布，作者直接用这个工具修改皮肤里硬编码的坐标、样式和按键数据。`public/20260515/左-*` 是成品示例。格式规范以根目录 `百度手机输入法皮肤工具书V5.pdf` 为准。
+主要用途是制作**左手布局皮肤**：官方皮肤模板按右手习惯排布，作者直接把皮肤包拖进来，修改写死在 INI 里的坐标、样式和按键数据。`public/20260515/左-*` 是成品示例，只作为测试素材，运行时不从 `public/` 读取皮肤。格式规范以根目录 `百度手机输入法皮肤工具书V5.pdf` 为准。
 
 ## 常用命令
 
@@ -27,58 +27,79 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 
 - `src/main.ts` 挂载 `src/App.vue`。
 - `src/core/state.ts` 是唯一的响应式状态单例（`reactive`），组件直接 import 使用。
-- 启动：`init()` → `migrateLegacyCache()` / `loadOptions()` → `loadSkin()` → `buildView()`。
+- 启动：`init()` → `openDb()` / `listSkins()` → 读 `settings.activeSkinId` → `activateSkin(id)` → `buildView()`。
+- 没有皮肤时显示空状态，不再自动加载示例。
 
-`loadSkin()`（`src/core/skin.ts`）：
+`activateSkin(id)`（`state.ts`）：
 
-1. 先读 `localStorage`（key 就是文件 URL），没有才 `fetch` 文件。
-2. 把 `gen.ini` 的 `PANEL/INPUT/CAND/HINT/MORE/LIST` 段作为默认值合并进键盘表。
-3. 由 `board.CAND.LAYOUT_NAME` / `board.HINT.LAYOUT_NAME` 推导 `.cnd` / `.pop` 路径并加载。
+1. `flushPending()` 落盘待写修改。
+2. `vfs.setActiveSkin(meta)`，Detect layout（`layout.ts`）得到 `roles`（board / gen / css / cand / hint / resDir）。
+3. 用 `vfs.loadDocs` 读出所有 `.ini` 文档，填 `workingDocs` 与 `docs`。
+4. 读 `working` 变体的路径集合填 `dirtyPaths`，重建文件树与预览。
 
 `buildView()`（`src/core/render.ts`）把 INI 数据转成纯数据渲染模型 `RenderModel`：面板图层、按键、列表单元格、候选栏、候选栏图标。Vue 只负责把模型画出来。
 
-### 路径约定（重要）
+### 数据层（IndexedDB）
 
-Vite 的静态目录是 `public/`，其中的文件在开发与构建后都位于站点根目录。因此 `op.dirBase` **不带 `public/` 前缀**，默认 `20251217`，完整路径形如 `20251217/port/py_9.ini`。
+数据库 `bd-skin-display`，`src/core/db.ts`：
 
-旧版缓存键是 `./public/...`，`storage.ts` 的 `migrateLegacyCache()` 会自动迁移。不要在 new code 里拼 `public/`。
+- `skins`（keyPath `id`）：`SkinMeta`，含 `nameKey` 唯一索引、`boardPath`、`assetRevision`、`manifest`。
+- `files`（keyPath `[skinId, variant, path]`）：`SkinFileRecord`，`variant` 为 `original` / `working`。`blob` 保留原始字节，文本文件另存解码后的 `text` / `encoding` / `eol` / `bom`。
+- `settings`：只有 `activeSkinId`。
 
-### 渲染模型
+**双副本是写时复制**：`original` 每个文件一行，导入后不再变；`working` 只存被改过的文件。读取走 `getRenderRow`（working 不存在就回退 original）。「恢复原始」= 删 working 行；「覆盖原始」= `promotePaths` 把 working 写进 original 再删 working 行。
 
-- `StyleLayer` = 一个 `STYLE*` 的前景/背景：`nm` / `hl` 两组 `Piece`，外加可选的文字层。悬停切换完全由 CSS 完成（`style.css` 的 `.hoverable:hover ...`），不再绑定 JS 事件。
-- 图片：`res/<名>.png` + `<名>.til`。`images.ts` 读 `SOURCE_RECT` 切图，有 `INNER_RECT` 时手写九宫格拉伸；结果按 `(png URL, 切片, 目标尺寸)` 缓存为 base64。
-- 图标（`ICON*`）不走九宫格：按 `SOURCE_RECT` 原尺寸取图，再按 `SIZE` / `ANCHOR_TYPE` / `POS` 定位，逻辑在 `render.ts` 的 `buildIcon()`。
-- 状态补丁：`getFinalKey()` 用 `STAT_STYLE` 里的状态码**精确匹配**（`S4` 不会误中 `S10`），命中后用 `TIPn` 的样式与功能覆盖基础键。
-- 背景样式在状态补丁下也取 `TIPn` 的 `BACK_STYLE`（旧版这里有 bug）。
+### 归档与文件识别
+
+- `archive.ts`：`parseArchive` 用 JSZip 解压，跳过 `__MACOSX/`、`.DS_Store`、`Thumbs.db`、点开头条目；`importArchive` 识别布局、写 original 行；`exportSkin` 导出原始包或修改包。
+- `codec.ts`：`classifyFile` 判定 ini/text/image/audio/binary；文本先按严格 UTF-8 解码，失败回退 GB18030；编码时保留原 `eol` / `bom`。
+- `layout.ts`：board 候选 = 同目录有 `gen.ini` 且含 `[PANEL]`/`[KEY1]` 的 INI；评分偏好 `port`、`py_9.ini`。`resDir` 优先含 `.css` 的 `res`。cand/hint 由 board 的 `LAYOUT_NAME` 推导，大小写不敏感匹配。
+- `tree.ts`：`buildFileTree` 把 manifest 路径变成目录/文件树；`paths.ts` 统一 `joinPath` / 名称清洗 / 唯一名生成。
+- `vfs.ts`：当前皮肤上下文，负责 `readText` / `readBlob` / `assetUrl`；object URL 缓存的键包含 `${skinId}:${variant}:${assetRevision}`，切皮肤、切变体、覆盖、恢复时 `releaseAssets()`。
 
 ### 编辑与持久化
 
-- 表单字段定义集中在 `src/core/fields.ts`：`KEY_FIELDS` / `ICON_FIELDS` / `LIST_FIELDS` / `CAND_FIELDS` / `STYLE_FIELDS` / `OFFSET_FIELDS`。新增字段时同时改 `types.ts` 和对应编辑器的展示即可。
-- `setField(docName, section, key, value)` 写入内存 → `saveJson(URL, doc)` → 异步 `rebuildView()`。**所有 INI 值都是字符串。**
-- `phoneOP` 保存界面选项与选中项；其他 localStorage 键是文件 URL，值是整个 INI 对象。
-- 编辑只改浏览器缓存，不写磁盘；导出见 `src/core/exporter.ts` 与 `state.ts` 的 `downloadDoc` / `copyDoc` / `exportZip`。
-- 缓存写入失败（配额等）由 `storage.ts` 的回调转成 toast，不再静默失败。
+- 表单字段定义集中在 `src/core/fields.ts`：`KEY_FIELDS` / `ICON_FIELDS` / `LIST_FIELDS` / `CAND_FIELDS` / `STYLE_FIELDS` / `OFFSET_FIELDS`。新增字段时同时改 `types.ts` 和对应编辑器的展示。
+- `setField(role, section, key, value)` 修改 `workingDocs` → `scheduleFlush(path)`（约 300ms 去抖）→ 写 working 行 → `rebuildView()`。**所有 INI 值都是字符串。**
+- 修改后文本与原文件相同则删除 working 行并清 dirty，避免无意义副本。
+- 界面选项与选中项存 localStorage（`phoneUI`），不存 IndexedDB。
+- 导出：`exportVariant('original'|'working')`、`exportCurrentFile()`；未修改文件直接使用原始 Blob，字节不变。
+- 结构化编辑过的文件由 `jsonToIni` 重新生成，会丢注释和键顺序；这是已知取舍。
+
+### 渲染模型
+
+- `StyleLayer` = 一个 `STYLE*` 的前景/背景：`nm` / `hl` 两组 `Piece`，外加可选的文字层。悬停切换完全由 CSS 完成（`style.css` 的 `.hoverable:hover ...`）。
+- 图片：`res/<名>.png` + `<名>.til`。`images.ts` 读 `SOURCE_RECT` 切图，有 `INNER_RECT` 时手写九宫格拉伸；结果缓存为 base64。
+- 图标（`ICON*`）不走九宫格：按 `SOURCE_RECT` 原尺寸取图，再按 `SIZE` / `ANCHOR_TYPE` / `POS` 定位，逻辑在 `render.ts` 的 `buildIcon()`。
+- 状态补丁：`getFinalKey()` 用 `STAT_STYLE` 里的状态码**精确匹配**（`S4` 不会误中 `S10`），命中后用 `TIPn` 的样式与功能覆盖基础键。
+- 图片缓存只随 skin / variant / `assetRevision` 失效，不随文本编辑失效。
 
 ### 组件
 
-- `App.vue`：三栏布局；`state.ui.left/right` 控制侧栏，窄屏（<1120px）默认收起，<980px 侧栏改为浮层。
-- `AppHeader.vue`：模式切换（按键/图标/多键/列表/候选框）和全局操作。
-- `FilePanel.vue`：路径、加载、下载/复制/清缓存、导出 ZIP。
-- `SettingsPanel.vue`：状态补丁、候选字模拟、多选颜色、历史。
+- `App.vue`：三栏布局、全窗口拖拽导入、冲突弹窗与 toast；`state.ui.left/right` 控制侧栏，窄屏（<1120px）默认收起，<980px 侧栏改为浮层。
+- `SkinLibrary.vue`：拖拽区/文件选择、皮肤列表、重命名、删除、双版本导出、存储占用。
+- `FileTreePanel.vue`：文件树、筛选、dirty 标记、预览布局切换、单文件恢复/覆盖。
+- `ImportConflictDialog.vue`：同名包的覆盖 / 重命名 / 取消。
+- `AppHeader.vue`：皮肤名、修改数、`修改后 / 原始` 切换、导出菜单、侧栏开关。
+- `SettingsPanel.vue`：状态补丁、候选字模拟、多选颜色、历史、全部恢复/覆盖、删除皮肤。
 - `PreviewStage.vue`：自适应缩放、Ctrl+滚轮缩放、空白处拖拽平移。
 - `PhonePreview.vue` / `LayerView.vue`：渲染模型与悬停切换。
-- `Inspector.vue` + `editors/*`：各模式的字段编辑。
-- `StyleField.vue` / `StyleEditor.vue`、`OffsetField.vue` / `OffsetEditor.vue`：`STYLE*` / `OFFSET*` 的内联编辑与互相复制。
+- `Inspector.vue`：按 `state.activePath` 分派到专用编辑器或 `FilePreview` / `IniFileEditor`。
+- `editors/*`：按键、图标、列表、多键、候选栏；`StyleListEditor` / `OffsetListEditor` 管理 `STYLE*` / `OFFSET*` 列表。
+- `FileActionBar.vue`：恢复原始、覆盖原始、复制、下载当前文件。
 
 ## 已知限制
 
 - 预览尚未绘制 `[INPUT]`、`[HINT]`（冒泡）、`[MORE]`；`[LIST]` 只画单元格，`BACK_STYLE`/`TYPE`/`SCROLL_STYLE` 未应用；动画和音效未处理。这些数据仍可加载、编辑和导出。
 - 候选栏始终画在面板上方（对应 `TYPE=4`），未处理候选栏嵌入面板内部的模式。
-- 导出的 zip 只含文本文件，不含 png/til 素材。
-- 图片有独立缓存；修改磁盘上的素材后要点「从磁盘重载」才会刷新。
+- 工具内不能编辑 png/til 等二进制素材，只能只读预览；素材替换需改包后重新导入。
+- 修改后保存为 UTF-8（浏览器 `TextEncoder` 不能生成 GBK），原始 Blob 不受影响。
+- 浏览器内嵌窗口可能拦截拖拽，保留「选择文件」入口。
 
 ## 约定
 
 - 皮肤内容一律通过 Vue 文本插值渲染，禁止 `innerHTML`（皮肤文件可能来自第三方）。
-- 路径统一走 `src/core/skin.ts` 的 `joinPath`，不要手拼斜杠。
-- 浏览器不提供目录列表；如需增加皮肤选择器，需要额外维护清单文件。
+- 包内路径统一 `\` → `/`、去前导 `/`，禁止 `..`；拼接走 `paths.ts` 的 `joinPath`。
+- 传给 IndexedDB 的对象必须先用 `toRaw()` 解包，否则 Vue 代理会触发 `DataCloneError`。
+- 新增持久化数据时优先写 `working` 变体，不要直接改 `original`；只有「覆盖原始」可以动 original。
+- 编辑 INI 时保留字符串类型，不要转 number；渲染层自己转换。

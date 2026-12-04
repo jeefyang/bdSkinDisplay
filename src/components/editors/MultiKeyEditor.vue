@@ -89,7 +89,7 @@ function onListChange(event: Event) {
                     </button>
                 </div>
                 <p class="hint" style="margin: 10px 0 0">
-                    正值向右/向下/变大，负值向左/向上/变小。每点一次「叠加」都会立即写入本地缓存。
+                    正值向右/向下/变大，负值向左/向上/变小。每点一次「叠加」都会立即写入本地数据库。
                 </p>
             </div>
         </div>

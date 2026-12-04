@@ -1,14 +1,33 @@
 <script setup lang="ts">
-import { exportZip, setMode, state } from '../core/state';
-import type { Mode } from '../core/types';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { exportCurrentFile, exportVariant, setVariant, state } from '../core/state';
+import type { Variant } from '../core/types';
 
-const modes: { value: Mode; label: string }[] = [
-    { value: 'key', label: '按键' },
-    { value: 'icon', label: '图标' },
-    { value: 'multi', label: '多键' },
-    { value: 'list', label: '列表' },
-    { value: 'cand', label: '候选框' },
-];
+const menuOpen = ref(false);
+const dirtyCount = computed(() => Object.keys(state.dirtyPaths).length);
+
+function closeMenu(event: MouseEvent) {
+    if (!(event.target as HTMLElement).closest('.export-menu')) {
+        menuOpen.value = false;
+    }
+}
+
+onMounted(() => document.addEventListener('click', closeMenu));
+onBeforeUnmount(() => document.removeEventListener('click', closeMenu));
+
+async function changeVariant(variant: Variant) {
+    await setVariant(variant);
+}
+
+function doExport(variant: Variant) {
+    menuOpen.value = false;
+    void exportVariant(variant);
+}
+
+function doExportFile() {
+    menuOpen.value = false;
+    void exportCurrentFile();
+}
 </script>
 
 <template>
@@ -21,29 +40,40 @@ const modes: { value: Mode; label: string }[] = [
             </div>
         </div>
 
-        <div class="tabs">
-            <button
-                v-for="mode in modes"
-                :key="mode.value"
-                class="tab"
-                :class="{ active: state.op.mode === mode.value }"
-                @click="setMode(mode.value)"
-            >
-                {{ mode.label }}
-            </button>
+        <div v-if="state.meta" class="header-skin">
+            <span class="header-skin-name" :title="state.meta.name">{{ state.meta.name }}</span>
+            <span v-if="dirtyCount" class="chip dirty">{{ dirtyCount }} 处修改</span>
         </div>
 
         <div class="top-status">
             <span v-if="state.building" class="spinner" />
             <span class="status-dot" :class="{ busy: state.building, error: !!state.error }" />
             <span class="status-text">{{ state.building ? '解析中' : state.error ? '加载失败' : '已就绪' }}</span>
+
+            <div v-if="state.meta" class="seg-row">
+                <button class="seg" :class="{ active: state.variant === 'working' }" @click="changeVariant('working')">
+                    修改后
+                </button>
+                <button class="seg" :class="{ active: state.variant === 'original' }" @click="changeVariant('original')">
+                    原始
+                </button>
+            </div>
+
+            <div v-if="state.meta" class="export-menu">
+                <button class="btn btn-sm export-btn" @click.stop="menuOpen = !menuOpen">导出 ▾</button>
+                <div v-if="menuOpen" class="menu-pop">
+                    <button class="menu-item" @click="doExport('working')">导出修改包</button>
+                    <button class="menu-item" @click="doExport('original')">导出原始包</button>
+                    <button class="menu-item" @click="doExportFile">导出当前文件</button>
+                </div>
+            </div>
+
             <button class="btn btn-sm panel-toggle" :class="{ active: state.ui.left }" @click="state.ui.left = !state.ui.left">
                 文件
             </button>
             <button class="btn btn-sm panel-toggle" :class="{ active: state.ui.right }" @click="state.ui.right = !state.ui.right">
                 属性
             </button>
-            <button class="btn btn-sm export-btn" @click="exportZip">导出 ZIP</button>
         </div>
     </header>
 </template>

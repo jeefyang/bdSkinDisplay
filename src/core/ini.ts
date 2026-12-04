@@ -11,7 +11,7 @@ export function iniToJson(text: string): IniDoc {
     for (const raw of lines) {
         const line = raw.trim();
         if (!line) {
-            section = null;
+            // 空行不重置当前段：皮肤 INI 常在段内用空行分组。
             continue;
         }
         if (line.startsWith(';') || line.startsWith('#')) {
