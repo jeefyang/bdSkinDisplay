@@ -1,6 +1,6 @@
-const JSZip = require('./jszip.min.js')
-const fs = require('fs');
-const path = require('path');
+import JSZip from 'jszip';
+import fs from 'node:fs';
+import path from 'node:path';
 
 async function zipFolder(sourceDir, outputZipPath) {
     const zip = new JSZip();
@@ -36,7 +36,7 @@ async function zipFolder(sourceDir, outputZipPath) {
     const content = await zip.generateAsync({
         type: 'nodebuffer',
         compression: 'DEFLATE',
-        compressionOptions: { level: 9 }
+        compressionOptions: { level: 9 },
     });
 
     // ============ 输出文件存在时自动加序号 ============
@@ -64,7 +64,7 @@ async function zipFolder(sourceDir, outputZipPath) {
 
 // 参数处理
 if (process.argv.length < 4) {
-    console.error('用法: node zip-folder.js <源文件夹路径> <输出文件路径（支持任意后缀，如 .zip .cbz）>');
+    console.error('用法: node compareBDS.js <源文件夹路径> <输出文件路径（支持任意后缀，如 .zip .cbz）>');
     process.exit(1);
 }
 
@@ -76,7 +76,7 @@ if (!fs.existsSync(sourceDir) || !fs.statSync(sourceDir).isDirectory()) {
     process.exit(1);
 }
 
-// 如果输出路径没有后缀，自动添加 .zip
+// 如果输出路径没有后缀，自动添加 .bds
 if (!path.extname(outputPath)) {
     outputPath += '.bds';
     console.log(`输出路径无后缀，自动添加 .bds → ${outputPath}`);
@@ -84,4 +84,5 @@ if (!path.extname(outputPath)) {
 
 zipFolder(sourceDir, outputPath).catch(err => {
     console.error('压缩失败：', err.stack);
+    process.exitCode = 1;
 });

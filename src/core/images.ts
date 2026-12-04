@@ -1,0 +1,207 @@
+import { iniToJson } from './ini';
+import type { IniDoc, Piece } from './types';
+
+interface Asset {
+    url: string;
+    img: HTMLImageElement;
+    w: number;
+    h: number;
+    til: IniDoc;
+}
+
+const assetCache = new Map<string, Promise<Asset>>();
+const cutCache = new Map<string, string>();
+const pieceCache = new Map<string, Promise<Piece[]>>();
+
+async function fetchText(url: string): Promise<string> {
+    const res = await fetch(url);
+    if (!res.ok) {
+        throw new Error(`无法加载 ${url}（HTTP ${res.status}）`);
+    }
+    return res.text();
+}
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(`无法加载图片 ${url}`));
+        img.src = url;
+    });
+}
+
+function loadAsset(pngUrl: string): Promise<Asset> {
+    const cached = assetCache.get(pngUrl);
+    if (cached) {
+        return cached;
+    }
+    const task = (async () => {
+        const tilUrl = pngUrl.replace(/\.png$/i, '.til');
+        const [img, tilText] = await Promise.all([loadImage(pngUrl), fetchText(tilUrl)]);
+        return {
+            url: pngUrl,
+            img,
+            w: img.naturalWidth,
+            h: img.naturalHeight,
+            til: iniToJson(tilText),
+        };
+    })();
+    assetCache.set(pngUrl, task);
+    task.catch(() => assetCache.delete(pngUrl));
+    return task;
+}
+
+function cut(asset: Asset, x: number, y: number, w: number, h: number): string {
+    const key = `${asset.url}|${x},${y},${w},${h}`;
+    const cached = cutCache.get(key);
+    if (cached) {
+        return cached;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, w);
+    canvas.height = Math.max(1, h);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        return '';
+    }
+    ctx.drawImage(asset.img, x, y, w, h, 0, 0, w, h);
+    const data = canvas.toDataURL('image/png');
+    cutCache.set(key, data);
+    return data;
+}
+
+/** 按 til 的九宫格定义，把一张切片铺到目标尺寸。 */
+async function buildPieces(
+    pngUrl: string,
+    index: string | number,
+    targetW: number,
+    targetH: number,
+    isBack: boolean,
+): Promise<Piece[]> {
+    const key = `${pngUrl}|${index}|${targetW}x${targetH}|${isBack ? 1 : 0}`;
+    const cached = pieceCache.get(key);
+    if (cached) {
+        return cached;
+    }
+    const task = (async () => {
+        const asset = await loadAsset(pngUrl);
+        const til = asset.til[`IMG${index}`];
+        if (!til) {
+            console.warn(`缺少切片 IMG${index}：${pngUrl}`);
+            return [];
+        }
+        const source = String(til.SOURCE_RECT ?? '').split(',').map(Number);
+        if (source.length < 4 || source.some(n => !Number.isFinite(n))) {
+            return [];
+        }
+        const [sX, sY, sW, sH] = source;
+        let innerStr = til.INNER_RECT;
+        if (isBack && !innerStr) {
+            innerStr = til.SOURCE_RECT;
+        }
+        if (!innerStr) {
+            return [{ src: cut(asset, sX, sY, sW, sH), x: (targetW - sW) / 2, y: (targetH - sH) / 2, w: sW, h: sH }];
+        }
+        const inner = String(innerStr).split(',').map(Number);
+        if (inner.length < 4 || inner.some(n => !Number.isFinite(n))) {
+            return [];
+        }
+        const [iX, iY, iW, iH] = inner;
+        const curW = targetW - (sW - iW);
+        const curH = targetH - (sH - iH);
+        const grid: number[][] = [
+            [sX, sY, iX - sX, iY - sY, 0, 0],
+            [iX, sY, iW, iY - sY, iX - sX, 0, curW, iY - sY],
+            [iX + iW, sY, sX + sW - iX - iW, iY - sY, curW + iX - sX, 0],
+            [sX, iY, iX - sX, iH, 0, iY - sY, 0, curH],
+            [iX, iY, iW, iH, iX - sX, iY - sY, curW, curH],
+            [iX + iW, iY, sX + sW - iX - iW, iH, curW + iX - sX, iY - sY, 0, curH],
+            [sX, iY + iH, iX - sX, sY + sH - iY - iH, 0, iY - sY + curH],
+            [iX, iY + iH, iW, sY + sH - iY - iH, iX - sX, iY - sY + curH, curW, 0],
+            [iX + iW, iY + iH, sX + sW - iX - iW, sY + sH - iY - iH, curW + iX - sX, iY - sY + curH],
+        ];
+        const pieces: Piece[] = [];
+        for (const item of grid) {
+            const [capX, capY, capW, capH, imgX, imgY, imgW, imgH] = item;
+            if (capW <= 0 || capH <= 0) {
+                continue;
+            }
+            pieces.push({
+                src: cut(asset, capX, capY, capW, capH),
+                x: imgX,
+                y: imgY,
+                w: imgW || capW,
+                h: imgH || capH,
+            });
+        }
+        return pieces;
+    })();
+    pieceCache.set(key, task);
+    task.catch(() => pieceCache.delete(key));
+    return task;
+}
+
+/** 解析 NM_IMG=素材名,序号 */
+export function parseImageTag(value: string | undefined | null): { name: string; index: string } | null {
+    if (!value) {
+        return null;
+    }
+    const parts = String(value).split(',');
+    if (parts.length < 2 || !parts[0]) {
+        return null;
+    }
+    return { name: parts[0], index: parts[1] };
+}
+
+export async function piecesFromTag(
+    resUrl: string,
+    tag: string | undefined | null,
+    targetW: number,
+    targetH: number,
+    isBack = false,
+): Promise<Piece[]> {
+    const parsed = parseImageTag(tag);
+    if (!parsed) {
+        return [];
+    }
+    const pngUrl = `${resUrl}/${parsed.name}.png`;
+    try {
+        return await buildPieces(pngUrl, parsed.index, targetW, targetH, isBack);
+    } catch (err) {
+        console.warn(err);
+        return [];
+    }
+}
+
+/** 不做九宫格拉伸，直接按 SOURCE_RECT 取一张原图（图标使用）。 */
+export async function rawPieceFromTag(
+    resUrl: string,
+    tag: string | undefined | null,
+): Promise<Piece | null> {
+    const parsed = parseImageTag(tag);
+    if (!parsed) {
+        return null;
+    }
+    try {
+        const asset = await loadAsset(`${resUrl}/${parsed.name}.png`);
+        const til = asset.til[`IMG${parsed.index}`];
+        if (!til) {
+            return null;
+        }
+        const rect = String(til.SOURCE_RECT ?? '').split(',').map(Number);
+        if (rect.length < 4 || rect.some(n => !Number.isFinite(n))) {
+            return null;
+        }
+        const [x, y, w, h] = rect;
+        return { src: cut(asset, x, y, w, h), x: 0, y: 0, w, h };
+    } catch (err) {
+        console.warn(err);
+        return null;
+    }
+}
+
+export function clearImageCache() {
+    assetCache.clear();
+    cutCache.clear();
+    pieceCache.clear();
+}
