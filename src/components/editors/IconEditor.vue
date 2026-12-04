@@ -34,6 +34,8 @@ function pick(field: FieldDef) {
         openPicker({
             type: 'status',
             title: `${field.label} · 选择状态`,
+            current: dataFor(field)[field.key] ?? '',
+            statusWithTip: true,
             onPick: value => update(field, value),
         });
     } else if (field.kind === 'function') {

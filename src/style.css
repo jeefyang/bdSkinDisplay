@@ -7,20 +7,95 @@
     --panel-3: #202634;
     --line: #272e3d;
     --line-soft: #202632;
+    --line-strong: #323b4e;
     --text: #e7ebf3;
     --muted: #929bb0;
     --faint: #626c80;
     --accent: #5aa7ff;
+    --accent-hi: #74b6ff;
     --accent-2: #34d399;
     --accent-soft: rgba(90, 167, 255, 0.14);
+    --accent-grad-a: #5aa7ff;
+    --accent-grad-b: #2f6fd0;
+    --accent-shadow: rgba(90, 167, 255, 0.35);
+    --on-accent: #07111f;
     --danger: #f87171;
     --danger-soft: rgba(248, 113, 113, 0.12);
+    --danger-text: #ffc9c9;
     --warn: #fbbf24;
+    --elev-1: #1c2230;
+    --elev-2: #2a3242;
+    --track: #2a3142;
+    --knob: #8b93a7;
+    --inset: #10141c;
+    --head-grad-a: #151a24;
+    --head-grad-b: #11151d;
+    --tint-1: rgba(255, 255, 255, 0.015);
+    --tint-2: rgba(255, 255, 255, 0.035);
+    --inset-highlight: rgba(255, 255, 255, 0.04);
+    --spinner-track: rgba(255, 255, 255, 0.14);
+    --phone-ring: rgba(255, 255, 255, 0.08);
+    --phone-bg: #000;
+    --handle-border: #fff;
+    --sel: rgba(90, 167, 255, 0.32);
+    --stage-bg: #0b0d12;
+    --stage-check: #10131a;
+    --image-check-a: #1b202b;
+    --image-check-b: #151922;
+    --scrollbar-hover: #3a455a;
     --radius: 10px;
     --radius-sm: 7px;
     --shadow: 0 18px 50px rgba(0, 0, 0, 0.42);
     --font: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: "SFMono-Regular", "Cascadia Code", Consolas, "Liberation Mono", monospace;
+}
+
+:root[data-theme='light'] {
+    color-scheme: light;
+    --bg: #f4f6fa;
+    --bg-soft: #edf1f7;
+    --panel: #ffffff;
+    --panel-2: #f3f6fa;
+    --panel-3: #e8edf5;
+    --line: #d7dfea;
+    --line-soft: #e4eaf3;
+    --line-strong: #c2ccdb;
+    --text: #1a2230;
+    --muted: #5a6577;
+    --faint: #8792a4;
+    --accent: #2f7fe0;
+    --accent-hi: #1f6fd0;
+    --accent-2: #0e9d70;
+    --accent-soft: rgba(47, 127, 224, 0.12);
+    --accent-grad-a: #4a95ea;
+    --accent-grad-b: #2a6fc9;
+    --accent-shadow: rgba(47, 127, 224, 0.28);
+    --on-accent: #ffffff;
+    --danger: #cf3f3f;
+    --danger-soft: rgba(207, 63, 63, 0.1);
+    --danger-text: #a32222;
+    --warn: #a76a12;
+    --elev-1: #eef2f8;
+    --elev-2: #e4eaf3;
+    --track: #cdd6e3;
+    --knob: #ffffff;
+    --inset: #eef2f8;
+    --head-grad-a: #ffffff;
+    --head-grad-b: #f7f9fc;
+    --tint-1: rgba(15, 23, 42, 0.02);
+    --tint-2: rgba(15, 23, 42, 0.045);
+    --inset-highlight: rgba(15, 23, 42, 0.03);
+    --spinner-track: rgba(15, 23, 42, 0.14);
+    --phone-ring: rgba(15, 23, 42, 0.18);
+    --phone-bg: #000;
+    --handle-border: #ffffff;
+    --sel: rgba(47, 127, 224, 0.2);
+    --stage-bg: #e7ebf1;
+    --stage-check: #dde3ec;
+    --image-check-a: #edf1f6;
+    --image-check-b: #ffffff;
+    --scrollbar-hover: #aab6c6;
+    --shadow: 0 18px 45px rgba(15, 23, 42, 0.14);
 }
 
 *,
@@ -58,7 +133,7 @@ button {
 }
 
 ::selection {
-    background: rgba(90, 167, 255, 0.32);
+    background: var(--sel);
 }
 
 ::-webkit-scrollbar {
@@ -71,14 +146,14 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-    background: #2a3242;
+    background: var(--track);
     border: 2px solid transparent;
     background-clip: content-box;
     border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #3a455a;
+    background: var(--scrollbar-hover);
     background-clip: content-box;
 }
 
@@ -110,7 +185,7 @@ textarea.input {
 .input:hover,
 .select:hover,
 textarea.input:hover {
-    border-color: #323b4e;
+    border-color: var(--line-strong);
 }
 
 .input:focus,
@@ -118,7 +193,7 @@ textarea.input:hover {
 textarea.input:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
-    background: #1c2230;
+    background: var(--elev-1);
 }
 
 .input::placeholder {
@@ -157,7 +232,7 @@ textarea.input:focus {
 
 .btn:hover {
     background: var(--panel-3);
-    border-color: #364156;
+    border-color: var(--line-strong);
 }
 
 .btn:active {
@@ -167,13 +242,13 @@ textarea.input:focus {
 .btn-primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #07111f;
+    color: var(--on-accent);
     font-weight: 600;
 }
 
 .btn-primary:hover {
-    background: #74b6ff;
-    border-color: #74b6ff;
+    background: var(--accent-hi);
+    border-color: var(--accent-hi);
 }
 
 .btn-ghost {
@@ -267,7 +342,7 @@ textarea.input:focus {
     width: 34px;
     height: 19px;
     border-radius: 999px;
-    background: #2a3142;
+    background: var(--track);
     border: 1px solid var(--line);
     transition: background 0.15s ease, border-color 0.15s ease;
     flex: none;
@@ -280,7 +355,7 @@ textarea.input:focus {
     height: 13px;
     margin: 2px;
     border-radius: 50%;
-    background: #8b93a7;
+    background: var(--knob);
     transition: transform 0.15s ease, background 0.15s ease;
 }
 
@@ -309,7 +384,7 @@ textarea.input:focus {
     gap: 18px;
     height: 54px;
     padding: 0 16px;
-    background: linear-gradient(180deg, #151a24, #11151d);
+    background: linear-gradient(180deg, var(--head-grad-a), var(--head-grad-b));
     border-bottom: 1px solid var(--line);
     flex: none;
 }
@@ -327,8 +402,8 @@ textarea.input:focus {
     width: 26px;
     height: 26px;
     border-radius: 8px;
-    background: linear-gradient(145deg, #5aa7ff, #2f6fd0);
-    box-shadow: 0 4px 12px rgba(90, 167, 255, 0.35);
+    background: linear-gradient(145deg, var(--accent-grad-a), var(--accent-grad-b));
+    box-shadow: 0 4px 12px var(--accent-shadow);
 }
 
 .brand-mark::after {
@@ -357,7 +432,7 @@ textarea.input:focus {
     align-items: center;
     gap: 2px;
     padding: 3px;
-    background: #10141c;
+    background: var(--inset);
     border: 1px solid var(--line);
     border-radius: 9px;
     flex: none;
@@ -381,7 +456,7 @@ textarea.input:focus {
 .tab.active {
     background: var(--panel-3);
     color: var(--text);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    box-shadow: inset 0 1px 0 var(--inset-highlight);
 }
 
 .top-status {
@@ -418,7 +493,7 @@ textarea.input:focus {
 .spinner {
     width: 13px;
     height: 13px;
-    border: 2px solid rgba(255, 255, 255, 0.14);
+    border: 2px solid var(--spinner-track);
     border-top-color: var(--accent);
     border-radius: 50%;
     animation: spin 0.7s linear infinite;
@@ -648,6 +723,30 @@ textarea.input:focus {
     min-width: 0;
 }
 
+.field-stack.grow {
+    flex: 1;
+}
+
+.alpha-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.alpha-range {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+
+.alpha-value {
+    flex: none;
+    width: 46px;
+    text-align: right;
+    color: var(--faint);
+    font-size: 11px;
+}
+
 .color-input {
     width: 30px;
     height: 30px;
@@ -672,6 +771,20 @@ textarea.input:focus {
     color: var(--faint);
     font-size: 11px;
     line-height: 1.5;
+}
+
+.mini-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--muted);
+    font-size: 11.5px;
+    cursor: pointer;
+}
+
+.mini-check input {
+    margin: 0;
+    accent-color: var(--accent);
 }
 
 .kbd {
@@ -736,11 +849,11 @@ textarea.input:focus {
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: #0b0d12;
-    background-image: linear-gradient(45deg, #10131a 25%, transparent 25%),
-        linear-gradient(-45deg, #10131a 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #10131a 75%),
-        linear-gradient(-45deg, transparent 75%, #10131a 75%);
+    background-color: var(--stage-bg);
+    background-image: linear-gradient(45deg, var(--stage-check) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--stage-check) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--stage-check) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--stage-check) 75%);
     background-size: 24px 24px;
     background-position: 0 0, 0 12px, 12px -12px, -12px 0;
     touch-action: none;
@@ -760,8 +873,8 @@ textarea.input:focus {
 
 .phone {
     position: relative;
-    background: #000;
-    box-shadow: var(--shadow), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    background: var(--phone-bg);
+    box-shadow: var(--shadow), 0 0 0 1px var(--phone-ring);
     border-radius: 4px;
     overflow: hidden;
 }
@@ -782,10 +895,29 @@ textarea.input:focus {
 .candbox {
     position: absolute;
     top: 0;
+    z-index: 4;
 }
 
 .board {
-    position: relative;
+    position: absolute;
+    left: 0;
+    z-index: 1;
+}
+
+.listbox {
+    position: absolute;
+    z-index: 3;
+}
+
+.scrollbar {
+    position: absolute;
+    border-radius: 2px;
+    opacity: 0.85;
+    pointer-events: none;
+}
+
+.piece.tile {
+    background-color: transparent;
 }
 
 .keybox,
@@ -814,7 +946,7 @@ textarea.input:focus {
     height: 10px;
     margin: -5px 0 0 -5px;
     background: var(--accent);
-    border: 1px solid #fff;
+    border: 1px solid var(--handle-border);
     border-radius: 2px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
     z-index: 7;
@@ -992,7 +1124,7 @@ textarea.input:focus {
     padding: 9px 13px;
     border: 1px solid rgba(248, 113, 113, 0.4);
     background: rgba(50, 20, 24, 0.92);
-    color: #ffc9c9;
+    color: var(--danger-text);
     border-radius: var(--radius-sm);
     font-size: 12px;
     z-index: 30;
@@ -1014,9 +1146,19 @@ textarea.input:focus {
 }
 
 .inspector-sub {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--faint);
     font-size: 11px;
     font-family: var(--mono);
+}
+
+.nav-back {
+    flex: none;
+    padding: 0 7px;
 }
 
 .inspector-empty {
@@ -1027,7 +1169,7 @@ textarea.input:focus {
     line-height: 1.7;
     border: 1px dashed var(--line);
     border-radius: var(--radius);
-    background: rgba(255, 255, 255, 0.012);
+    background: var(--tint-1);
 }
 
 .target-row {
@@ -1182,7 +1324,7 @@ textarea.input:focus {
 
 .toast.error {
     border-color: rgba(248, 113, 113, 0.5);
-    color: #ffc9c9;
+    color: var(--danger-text);
 }
 
 @keyframes toast-in {
@@ -1304,7 +1446,7 @@ textarea.input:focus {
 }
 
 .skin-row:hover {
-    border-color: #323b4e;
+    border-color: var(--line-strong);
 }
 
 .skin-row.active {
@@ -1406,7 +1548,7 @@ textarea.input:focus {
 }
 
 .tree-row:hover {
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--tint-2);
 }
 
 .tree-row.active {
@@ -1674,7 +1816,7 @@ textarea.input:focus {
     align-items: center;
     gap: 6px;
     padding: 6px 8px;
-    background: rgba(255, 255, 255, 0.015);
+    background: var(--tint-1);
     cursor: pointer;
 }
 
@@ -1738,13 +1880,44 @@ textarea.input:focus {
     padding: 10px;
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-sm);
-    background: repeating-conic-gradient(#1b202b 0% 25%, #151922 0% 50%) 50% / 16px 16px;
+    background: repeating-conic-gradient(var(--image-check-a) 0% 25%, var(--image-check-b) 0% 50%) 50% / 16px 16px;
 }
 
 .image-preview img {
     max-width: 100%;
     max-height: 360px;
     object-fit: contain;
+}
+
+.image-stage {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    line-height: 0;
+}
+
+.slice-box {
+    position: absolute;
+    border: 1px dashed rgba(90, 167, 255, 0.55);
+    pointer-events: none;
+    box-sizing: border-box;
+}
+
+.slice-box.focus {
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+    background: rgba(34, 211, 166, 0.12);
+}
+
+.image-refs {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.image-ref-slice {
+    margin-left: 3px;
+    color: var(--faint);
 }
 
 .preview-text {

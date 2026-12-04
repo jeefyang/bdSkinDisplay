@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { classifyFile } from '../core/codec';
-import { setMode, state } from '../core/state';
+import { setMode, navBack, state } from '../core/state';
 import FileActionBar from './FileActionBar.vue';
 import KeyEditor from './editors/KeyEditor.vue';
 import IconEditor from './editors/IconEditor.vue';
@@ -76,6 +76,14 @@ const subtitle = computed(() => path.value || '未选择文件');
 
     <template v-else>
         <div class="inspector-head">
+            <button
+                v-if="state.navStack.length"
+                class="btn btn-sm btn-ghost nav-back"
+                title="返回上一跳（Alt+←）"
+                @click="navBack"
+            >
+                ←
+            </button>
             <span class="inspector-title">{{ title }}</span>
             <span class="inspector-sub" :title="subtitle">{{ subtitle }}</span>
         </div>

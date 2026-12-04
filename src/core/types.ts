@@ -22,6 +22,9 @@ export interface AppOptions {
     highlightColor: string;
     /** 0 表示自动适应窗口 */
     zoom: number;
+    /** 几何改动同步到同目录/同名布局。 */
+    syncLayouts: boolean;
+    theme: 'dark' | 'light' | 'auto';
 }
 
 export interface SkinDocs {
@@ -101,6 +104,11 @@ export interface Piece {
     y: number;
     w: number;
     h: number;
+    /** SCALE=0 时按素材原尺寸平铺，不再拉伸。 */
+    tile?: 'x' | 'y' | 'xy';
+    /** 平铺时的单块素材尺寸。 */
+    tileW?: number;
+    tileH?: number;
 }
 
 export interface TextLayer {
@@ -108,6 +116,9 @@ export interface TextLayer {
     color: string;
     fontSize: number;
     fontWeight: number;
+    /** BORDER_COLOR/BORDER_SIZE：文字下阴影。 */
+    shadowColor?: string;
+    shadowSize?: number;
     x: number;
     y: number;
     w: number;
@@ -157,9 +168,19 @@ export interface RenderModel {
     candW: number;
     candH: number;
     candX: number;
+    /** TYPE 0/1/3：候选栏画在面板内部，坐标相对面板。 */
+    candY: number;
+    candInside: boolean;
     panel: StyleLayer[];
     keys: RenderKey[];
     cells: RenderCell[];
+    listLayers: StyleLayer[];
+    listAbove: boolean;
+    listX: number;
+    listY: number;
+    listW: number;
+    listH: number;
+    scroll: { x: number; y: number; w: number; h: number; color: string } | null;
     candLayers: StyleLayer[];
     icons: RenderIcon[];
 }
@@ -178,6 +199,8 @@ export interface LintIssue {
     path: string;
     section?: string;
     key?: string;
+    /** 原文行号（1 起），只有重复键这类需要定位到行的检查会给出。 */
+    line?: number;
     message: string;
 }
 
@@ -191,5 +214,9 @@ export interface HealthState {
 export interface PickerState {
     type: 'function' | 'status';
     title: string;
+    /** 当前字段值，状态选择器用来保留已有 TIP 序号并合并多状态。 */
+    current?: string;
+    /** 状态选择时是否追加 TIP 序号（STAT_STYLE 需要，模拟状态不需要）。 */
+    statusWithTip?: boolean;
     onPick: (value: string) => void;
 }

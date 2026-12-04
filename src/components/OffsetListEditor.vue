@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ensureOffset, state } from '../core/state';
 import OffsetEditor from './OffsetEditor.vue';
 
@@ -7,6 +7,17 @@ const active = ref<number | null>(null);
 const expanded = ref(false);
 const query = ref('');
 const newId = ref('');
+
+watch(
+    () => state.activeOffsetId,
+    id => {
+        if (id && /^\d+$/.test(id)) {
+            active.value = Number(id);
+            expanded.value = false;
+        }
+    },
+    { immediate: true },
+);
 
 const ids = computed(() =>
     Object.keys(state.docs.gen)
@@ -24,6 +35,7 @@ const filteredIds = computed(() => {
 });
 
 function toggle(id: number) {
+    state.activeOffsetId = '';
     active.value = active.value === id ? null : id;
 }
 

@@ -16,6 +16,8 @@ export function defaultOptions(): AppOptions {
         multiDelta: '1,1,1,1',
         highlightColor: '#22d3a6',
         zoom: 0,
+        syncLayouts: false,
+        theme: 'auto',
     };
 }
 
@@ -64,6 +66,10 @@ export function migrateOptions(raw: Record<string, unknown>): AppOptions {
     op.zoom = Number.isFinite(op.zoom) && op.zoom >= 0 ? op.zoom : 0;
     op.isStatus = !!op.isStatus;
     op.isPersist = !!op.isPersist;
+    op.syncLayouts = !!op.syncLayouts;
+    if (!['dark', 'light', 'auto'].includes(op.theme)) {
+        op.theme = 'auto';
+    }
     return op;
 }
 
@@ -106,13 +112,25 @@ export function mergeGenDefaults(board: IniDoc, gen: IniDoc): IniDoc {
     return out;
 }
 
+/** 预览用的状态集合，`S4|S14` 中靠前的优先级更高。 */
+export function parseStatuses(value: string): string[] {
+    return String(value ?? '')
+        .split('|')
+        .map(part => part.split('_')[0].trim())
+        .filter(Boolean);
+}
+
 export function getFinalKey(
     key: string,
     kind: 'key' | 'icon',
     op: AppOptions,
     docs: SkinDocs,
 ): string {
-    if (!op.isStatus || !op.curStatus) {
+    if (!op.isStatus) {
+        return key;
+    }
+    const statuses = parseStatuses(op.curStatus);
+    if (!statuses.length) {
         return key;
     }
     const doc = kind === 'key' ? docs.board : docs.cand;
@@ -120,14 +138,19 @@ export function getFinalKey(
     if (!section?.STAT_STYLE) {
         return key;
     }
-    for (const part of section.STAT_STYLE.split('|')) {
-        const [status, tipIndex] = part.split('_');
-        if (!status || status.trim() !== op.curStatus.trim() || !tipIndex) {
-            continue;
-        }
-        const next = `TIP${tipIndex}`;
-        if (doc[next]) {
-            return next;
+    const parts = section.STAT_STYLE.split('|')
+        .map(part => part.trim())
+        .filter(Boolean);
+    for (const status of statuses) {
+        for (const part of parts) {
+            const [state, tipIndex] = part.split('_');
+            if (!state || !tipIndex || state.trim() !== status) {
+                continue;
+            }
+            const next = `TIP${tipIndex}`;
+            if (doc[next]) {
+                return next;
+            }
         }
     }
     return key;

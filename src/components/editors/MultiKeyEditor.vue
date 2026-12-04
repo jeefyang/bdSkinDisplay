@@ -40,6 +40,11 @@ function onListChange(event: Event) {
         .filter(v => v.startsWith('KEY'));
     saveOp();
 }
+
+function setSync(event: Event) {
+    state.op.syncLayouts = (event.target as HTMLInputElement).checked;
+    saveOp();
+}
 </script>
 
 <template>
@@ -93,6 +98,11 @@ function onListChange(event: Event) {
                 </p>
             </div>
         </div>
+
+        <label class="mini-check" title="把坐标同步到同目录的其它布局，以及其它方向/分辨率下的同名布局">
+            <input type="checkbox" :checked="state.op.syncLayouts" @change="setSync" />
+            <span>同步到其它布局</span>
+        </label>
     </div>
 </template>
 

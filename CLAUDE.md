@@ -56,7 +56,8 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 - `layout.ts`：board 候选 = 同目录有 `gen.ini` 且含 `[PANEL]`/`[KEY1]` 的 INI；评分偏好 `port`、`py_9.ini`。`resDir` 按「方向目录 → 主题目录 → 根目录」取第一个含 `.css` 的 `res`，所以 `port/res` 与 `land/res` 各自有 `default.css` 时不会串。cand/hint 由 board 的 `LAYOUT_NAME` 推导，大小写不敏感匹配。
 - `tree.ts`：`buildFileTree` 把 manifest 路径变成目录/文件树；`paths.ts` 统一 `joinPath` / 名称清洗 / 唯一名生成。
 - `vfs.ts`：当前皮肤上下文，负责 `readText` / `readBlob` / `assetUrl`；object URL 缓存的键包含 `${skinId}:${variant}:${assetRevision}`，切皮肤、切变体、覆盖、恢复时 `releaseAssets()`。
-- `lint.ts`：皮肤体检。检查 `*_NUM` 声明与实际段数、`_STYLE`/`POS_TYPE`/`STAT_STYLE`/`LAYOUT_NAME` 引用、空值、重复键、全角标点、换行符、切片重叠与越界、素材数量、`Token.txt`。只读当前变体，不改文件。
+- `lint.ts`：皮肤体检。检查 `*_NUM` 声明与实际段数、`_STYLE`/`POS_TYPE`/`STAT_STYLE`/`LAYOUT_NAME` 引用、空值、重复键、全角标点、换行符、切片重叠与越界、素材数量、`Token.txt`。只读当前变体，不改文件。`HealthDialog` 的「一键修复」只自动修正 `.til` 的 `GLOBAL.TILE_NUM`（有唯一正确答案），改前用确认框列出每个文件的新旧值。
+- `refs.ts`：从当前文档重建轻量引用索引（样式 → 引用位置、偏移 → `POS_TYPE`、png → `STYLE`），供样式链跳转和反查使用。
 
 ### 编辑与持久化
 
@@ -64,7 +65,10 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 - `setField(role, section, key, value)` 修改 `workingDocs` → `scheduleFlush(path)`（约 300ms 去抖）→ 写 working 行 → `rebuildView()`。**所有 INI 值都是字符串。**
 - 修改后文本与原文件相同则删除 working 行并清 dirty，避免无意义副本。
 - 几何编辑：预览里可直接拖动按键、拖八个手柄改 `VIEW_RECT`；选中后方向键 ±1、`Shift` ±10、`Ctrl+方向` 改宽高。`moveKeys` / `resizeKeys` / `setKeyRect` 会同步平移或等比缩放 `TOUCH_RECT`。
+- 跨布局同步：`op.syncLayouts` 打开后，几何改动会复制到同目录的其它布局和同名布局；只同步“改动前坐标与本键完全相同”的按键，跨分辨率/方向按面板尺寸比例换算。
+- 引用跳转：`seekStyle` / `seekOffset` / `seekImage` / `navigateRef` 改 `activePath` 与选中项，不写文件；`navStack` 记录返回栈（`Alt+←` / 检查器 ← 按钮）。`refs.ts` 的 `buildRefIndex` 在 `rebuildView` 时重建，供样式反查、图片反查使用。
 - 结构编辑：`deleteKey` 删除后自动补位重排 `KEYn`，`duplicateKey` 追加到末尾，`renameKey` 改号；`syncCounts` 按实际段数回写 `KEY_NUM` / `TIP_NUM` / `OFFSET_NUM` / `ICON_NUM` / `STYLE_NUM`（`LIST_NUM` 表示可见格数，不自动改）。
+- 界面主题：`op.theme` 为 `auto` / `light` / `dark`，`applyTheme()` 写 `<html data-theme>` 并同步 `theme-color`；颜色全部走 `style.css` 顶部的 CSS 变量，浅色主题由 `:root[data-theme='light']` 覆盖。
 - 界面选项与选中项存 localStorage（`phoneUI`），不存 IndexedDB。
 - 导出：`exportVariant('original'|'working')`、`exportCurrentFile()`；未修改文件直接使用原始 Blob，字节不变。
 - 结构化编辑过的文件由 `jsonToIni` 重新生成，会丢注释和键顺序；这是已知取舍。
@@ -74,7 +78,10 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 - `StyleLayer` = 一个 `STYLE*` 的前景/背景：`nm` / `hl` 两组 `Piece`，外加可选的文字层。悬停切换完全由 CSS 完成（`style.css` 的 `.hoverable:hover ...`）。
 - 图片：`res/<名>.png` + `<名>.til`。`images.ts` 读 `SOURCE_RECT` 切图，有 `INNER_RECT` 时手写九宫格拉伸；结果缓存为 base64。
 - 图标（`ICON*`）不走九宫格：按 `SOURCE_RECT` 原尺寸取图，再按 `SIZE` / `ANCHOR_TYPE` / `POS` 定位，逻辑在 `render.ts` 的 `buildIcon()`。
-- 状态补丁：`getFinalKey()` 用 `STAT_STYLE` 里的状态码**精确匹配**（`S4` 不会误中 `S10`），命中后用 `TIPn` 的样式与功能覆盖基础键。
+- 状态补丁：`getFinalKey()` 先用 `parseStatuses(op.curStatus)` 拆出多状态（`S4|S14`），按顺序取第一个命中的 `STAT_STYLE=S4_1|S14_2` 补丁；不再只支持单状态。
+- 字体与切片：`STYLE` 的 `BORDER_COLOR` / `BORDER_SIZE` 渲染为文字下阴影；`FONT_SIZE` 与非拉伸切片按 `GLOBAL.FOR` 与面板宽度比例缩放；`IMG*.SCALE` 显式包含 `0` 时按素材原尺寸平铺（缺省 `SCALE` 仍按拉伸处理）。
+- CAND：`TYPE=0/1/3` 画在面板内部（`VIEW_RECT` 坐标生效），`2/4` 画在面板上方。
+- LIST：`TYPE=2/3` 画在面板上方，`BACK_STYLE` 作为列表背景，`SCROLL_STYLE` 取颜色画滚动条；单元格坐标归一化到列表容器。
 - 图片缓存只随 skin / variant / `assetRevision` 失效，不随文本编辑失效。
 
 ### 组件
@@ -85,17 +92,20 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 - `ImportConflictDialog.vue`：同名包的覆盖 / 重命名 / 取消。
 - `HealthDialog.vue`：皮肤体检结果，按错误/警告/提示分组，点击条目跳到对应文件或按键。
 - `AppHeader.vue`：皮肤名、修改数、`修改后 / 原始` 切换、体检入口、导出菜单、侧栏开关。
-- `SettingsPanel.vue`：状态补丁、候选字模拟、多选颜色、历史、全部恢复/覆盖、删除皮肤。
-- `PreviewStage.vue`：自适应缩放、Ctrl+滚轮缩放、空白处拖拽平移。
-- `PhonePreview.vue` / `LayerView.vue`：渲染模型与悬停切换。
+- `FilePreview.vue`：图片显示全部 `IMG*` 切片框，可高亮跳转目标；列出引用该 png 的 `STYLE*`。
+- `SettingsPanel.vue`：状态补丁（多选、优先级）、候选模拟、多选颜色、历史、全部恢复/覆盖、删除皮肤。
+- `PreviewStage.vue`：自适应缩放、Ctrl+滚轮缩放、空白处拖拽平移；`Alt+←` 返回上一跳。
+- `PhonePreview.vue` / `LayerView.vue`：渲染模型与悬停切换；面板内/上的候选栏、列表按模型坐标绝对定位。
 - `Inspector.vue`：按 `state.activePath` 分派到专用编辑器或 `FilePreview` / `IniFileEditor`。
 - `editors/*`：按键、图标、列表、多键、候选栏；`StyleListEditor` / `OffsetListEditor` 管理 `STYLE*` / `OFFSET*` 列表。
 - `FileActionBar.vue`：恢复原始、覆盖原始、复制、下载当前文件。
 
 ## 已知限制
 
-- 预览尚未绘制 `[INPUT]`、`[HINT]`（冒泡）、`[MORE]`；`[LIST]` 只画单元格，`BACK_STYLE`/`TYPE`/`SCROLL_STYLE` 未应用；动画和音效未处理。这些数据仍可加载、编辑和导出。
-- 候选栏始终画在面板上方（对应 `TYPE=4`），未处理候选栏嵌入面板内部的模式。
+- `[INPUT]`、`[HINT]`（冒泡）、`[MORE]` 和候选文字不渲染预览（工具无法可靠推算位置，示例内容会误导）；这些 INI 数据仍可加载、编辑和导出。
+- `[SWITCH]` 输入法切换容器未渲染；`[LIST]` 的滚动条只取样式颜色，未还原图片；`BACK_STYLE` 在无 `INNER_RECT` 时仍按整图拉伸（面板背景需要这个行为）。
+- 动画和音效未处理。这些数据仍可加载、编辑和导出。
+- 候选栏的 `TYPE=2/4` 画在面板上方（`TYPE=4` 忽略 `VIEW_RECT` 的坐标）；`TYPE=2` 仍使用 X 偏移。
 - 工具内不能编辑 png/til 等二进制素材，只能只读预览；素材替换需改包后重新导入。
 - 修改后保存为 UTF-8（浏览器 `TextEncoder` 不能生成 GBK），原始 Blob 不受影响。
 - 浏览器内嵌窗口可能拦截拖拽，保留「选择文件」入口。

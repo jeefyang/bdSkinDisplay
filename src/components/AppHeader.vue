@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { exportCurrentFile, exportVariant, openHealth, setVariant, state } from '../core/state';
+import { exportCurrentFile, exportVariant, openHealth, setTheme, setVariant, state } from '../core/state';
 import type { Variant } from '../core/types';
 
 const menuOpen = ref(false);
 const dirtyCount = computed(() => Object.keys(state.dirtyPaths).length);
 const errorCount = computed(() => state.health.issues.filter(issue => issue.level === 'error').length);
+const themeLabel = computed(() => ({ auto: '自动', light: '浅色', dark: '深色' })[state.op.theme]);
+
+function cycleTheme() {
+    const order = ['auto', 'light', 'dark'] as const;
+    const index = order.indexOf(state.op.theme);
+    setTheme(order[(index + 1) % order.length]);
+}
 
 function closeMenu(event: MouseEvent) {
     if (!(event.target as HTMLElement).closest('.export-menu')) {
@@ -77,6 +84,14 @@ function doExportFile() {
                 @click="openHealth"
             >
                 体检{{ errorCount ? ` ${errorCount}` : '' }}
+            </button>
+
+            <button
+                class="btn btn-sm panel-toggle theme-toggle"
+                :title="`界面主题：${themeLabel}（点击切换 自动 / 浅色 / 深色）`"
+                @click="cycleTheme"
+            >
+                {{ themeLabel }}
             </button>
 
             <button class="btn btn-sm panel-toggle" :class="{ active: state.ui.left }" @click="state.ui.left = !state.ui.left">

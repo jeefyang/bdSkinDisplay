@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { copyStyle, setField, state } from '../core/state';
+import { copyStyle, navigateRef, seekImage, setField, state } from '../core/state';
 import { STYLE_FIELDS } from '../core/fields';
 import FieldRow from './FieldRow.vue';
 
@@ -14,6 +14,21 @@ const showTarget = computed(() => !!targetPath.value && targetPath.value !== sta
 const targetDirty = computed(() => !!targetPath.value && !!state.dirtyPaths[targetPath.value]);
 const copyTo = ref('');
 const copyFrom = ref('');
+const showRefs = ref(false);
+
+const sliceLinks = computed(() => {
+    const links: { key: string; name: string; index: string }[] = [];
+    for (const key of ['NM_IMG', 'HL_IMG']) {
+        const tag = String(data.value[key] ?? '').trim();
+        const [imageName, index] = tag.split(',');
+        if (imageName && index) {
+            links.push({ key, name: imageName.trim(), index: index.trim() });
+        }
+    }
+    return links;
+});
+
+const refs = computed(() => state.refs.styles[String(props.id)] ?? []);
 
 function update(key: string, value: string) {
     setField('css', name.value, key, value);
@@ -53,6 +68,39 @@ async function doCopyFrom() {
             :value="data[field.key] ?? ''"
             @update="value => update(field.key, value)"
         />
+
+        <div v-if="sliceLinks.length" class="se-links">
+            <span class="se-links-label">跳转切片</span>
+            <button
+                v-for="link in sliceLinks"
+                :key="link.key"
+                class="chip"
+                :title="`在图片预览中高亮 ${link.name}.png 的 IMG${link.index}`"
+                @click="seekImage(link.name, link.index)"
+            >
+                {{ link.name }}.png · IMG{{ link.index }}
+            </button>
+        </div>
+
+        <div class="se-refs">
+            <span class="se-links-label">被引用</span>
+            <span class="hint">{{ refs.length }} 处</span>
+            <button v-if="refs.length" class="btn btn-sm btn-ghost se-refs-toggle" @click="showRefs = !showRefs">
+                {{ showRefs ? '收起' : '查看' }}
+            </button>
+            <div v-if="showRefs" class="se-ref-list">
+                <button
+                    v-for="(ref, index) in refs"
+                    :key="`${ref.doc}-${ref.section}-${ref.key}-${index}`"
+                    class="chip"
+                    :title="`${ref.section}.${ref.key} = ${ref.value}`"
+                    @click="navigateRef(ref)"
+                >
+                    {{ ref.section }}<span class="se-ref-key">·{{ ref.key }}</span>
+                </button>
+                <span v-if="!refs.length" class="hint">没有其它位置引用 {{ name }}。</span>
+            </div>
+        </div>
 
         <div class="divider" />
 
@@ -126,6 +174,44 @@ async function doCopyFrom() {
     margin-top: 7px;
     color: var(--muted);
     font-size: 11.5px;
+}
+
+.se-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.se-links-label {
+    color: var(--faint);
+    font-size: 11px;
+}
+
+.se-refs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.se-refs-toggle {
+    margin-left: auto;
+}
+
+.se-ref-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+    margin-top: 2px;
+}
+
+.se-ref-key {
+    margin-left: 3px;
+    color: var(--faint);
 }
 
 .copy-row .input {

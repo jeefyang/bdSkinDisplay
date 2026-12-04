@@ -25,10 +25,11 @@ import {
 } from './db';
 import { copyText, downloadBlob } from './exporter';
 import { clearImageCache } from './images';
-import { iniToJson, jsonToIni } from './ini';
+import { iniToJson, jsonToIni, toNumberList, hasNumbers } from './ini';
 import { detectLayout, rolePaths } from './layout';
 import { runLint } from './lint';
-import { normalizeNameKey, sanitizeName, uniqueName } from './paths';
+import { basename, dirname, normalizeNameKey, sanitizeName, uniqueName, joinPath } from './paths';
+import { buildRefIndex, emptyRefIndex, type RefEntry, type RefIndex } from './refs';
 import { buildView } from './render';
 import { defaultOptions, getFinalKey, loadOptions, optionsStorageKey } from './skin';
 import { onStorageError, saveJson } from './storage';
@@ -107,6 +108,11 @@ export const state = reactive({
         issues: [],
         checkedAt: 0,
     } as HealthState,
+    refs: emptyRefIndex() as RefIndex,
+    navStack: [] as { path: string; section: string }[],
+    activeStyleId: '',
+    activeOffsetId: '',
+    focusSlice: null as { name: string; index: string } | null,
     ui: {
         left: true,
         right: true,
@@ -148,8 +154,26 @@ export function saveOp() {
     saveJson(optionsStorageKey(), state.op);
 }
 
-export async function updateStorageUsage() {
-    try {
+let themeMedia: MediaQueryList | null = null;
+
+function applyTheme() {
+    const choice = state.op.theme;
+    const resolved =
+        choice === 'auto' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : choice;
+    document.documentElement.dataset.theme = resolved;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+        meta.setAttribute('content', resolved === 'light' ? '#f5f7fb' : '#0d0f14');
+    }
+}
+
+export function setTheme(choice: 'dark' | 'light' | 'auto') {
+    state.op.theme = choice;
+    saveOp();
+    applyTheme();
+}
+
+export async function updateStorageUsage() {    try {
         const estimate = await navigator.storage?.estimate?.();
         if (estimate) {
             state.storageUsage = {
@@ -205,6 +229,7 @@ function rebuildSoon() {
 
 export async function rebuildView() {
     const token = ++buildToken;
+    state.refs = buildRefIndex(state.docs);
     if (!state.roles?.board) {
         state.view = null;
         state.error = state.meta ? '请在文件树里选择键盘布局文件' : '';
@@ -319,6 +344,13 @@ async function reloadAllRoleDocs() {
 export async function init() {
     onStorageError(message => notify(message, 'error'));
     state.op = loadOptions();
+    applyTheme();
+    themeMedia = window.matchMedia('(prefers-color-scheme: light)');
+    themeMedia.addEventListener('change', () => {
+        if (state.op.theme === 'auto') {
+            applyTheme();
+        }
+    });
     window.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
             void flushPending();
@@ -362,6 +394,11 @@ function resetActiveState() {
     state.activeDoc = null;
     state.view = null;
     state.error = '';
+    state.refs = emptyRefIndex();
+    state.navStack = [];
+    state.activeStyleId = '';
+    state.activeOffsetId = '';
+    state.focusSlice = null;
     vfs.setActiveSkin(null);
     clearImageCache();
 }
@@ -374,6 +411,10 @@ export async function activateSkin(id: string) {
         return;
     }
     resetHealth();
+    state.navStack = [];
+    state.activeStyleId = '';
+    state.activeOffsetId = '';
+    state.focusSlice = null;
     state.meta = meta;
     state.activeId = id;
     state.variant = 'working';
@@ -496,6 +537,109 @@ export async function selectFile(path: string) {
         state.op.mode = 'key';
         state.op.selectedIcon = '';
         saveOp();
+    }
+}
+
+/* ---------------------------- 引用跳转 ---------------------------- */
+
+function pushNav(path: string, section = '') {
+    if (!path) {
+        return;
+    }
+    const last = state.navStack[state.navStack.length - 1];
+    if (last && last.path === path && last.section === section) {
+        return;
+    }
+    state.navStack.push({ path, section });
+    if (state.navStack.length > 50) {
+        state.navStack.shift();
+    }
+}
+
+async function openPath(path: string) {
+    if (!path || path === state.activePath) {
+        return;
+    }
+    await selectFile(path);
+}
+
+function manifestPath(path: string): string {
+    const lower = path.toLowerCase();
+    return state.meta?.manifest.find(item => item.path.toLowerCase() === lower)?.path ?? '';
+}
+
+export async function seekStyle(id: string) {
+    const path = state.docPaths.css || state.roles?.css || '';
+    if (!path) {
+        notify('当前皮肤没有样式表', 'error');
+        return;
+    }
+    pushNav(state.activePath, state.op.selectedKey);
+    await openPath(path);
+    state.activeStyleId = String(id).replace(/^STYLE/i, '');
+    state.selectionKind = 'file';
+    state.activePath = path;
+    state.activeDoc = state.docsByPath[path] ?? state.docs.css;
+}
+
+export async function seekOffset(id: string) {
+    const path = state.docPaths.gen || state.roles?.gen || '';
+    if (!path) {
+        notify('当前皮肤没有 gen.ini', 'error');
+        return;
+    }
+    pushNav(state.activePath, state.op.selectedKey);
+    await openPath(path);
+    state.activeOffsetId = String(id).replace(/^OFFSET/i, '');
+    state.selectionKind = 'file';
+    state.activePath = path;
+    state.activeDoc = state.docsByPath[path] ?? state.docs.gen;
+}
+
+export async function seekImage(name: string, index: string) {
+    const resDir = state.roles?.resDir || '';
+    const actual = manifestPath(joinPath(resDir, `${name}.png`));
+    if (!actual) {
+        notify(`找不到素材 ${name}.png`, 'error');
+        return;
+    }
+    pushNav(state.activePath, state.op.selectedKey);
+    await openPath(actual);
+    state.focusSlice = { name, index };
+}
+
+export async function navigateRef(entry: RefEntry) {
+    const path = state.docPaths[entry.doc];
+    if (!path) {
+        return;
+    }
+    pushNav(state.activePath, entry.section);
+    await openPath(path);
+    if (entry.doc === 'board' && /^KEY\d+$/.test(entry.section)) {
+        selectKey(entry.section);
+    } else if (entry.doc === 'cand' && /^ICON\d+$/.test(entry.section)) {
+        selectIcon(entry.section);
+    } else if (entry.doc === 'css' && /^STYLE\d+$/.test(entry.section)) {
+        state.activeStyleId = entry.section.replace(/^STYLE/, '');
+    } else if (entry.doc === 'gen' && /^OFFSET\d+$/.test(entry.section)) {
+        state.activeOffsetId = entry.section.replace(/^OFFSET/, '');
+    }
+}
+
+export async function navBack() {
+    const point = state.navStack.pop();
+    if (!point) {
+        return;
+    }
+    await openPath(point.path);
+    if (/^KEY\d+$/.test(point.section)) {
+        selectKey(point.section);
+    } else if (/^ICON\d+$/.test(point.section)) {
+        selectIcon(point.section);
+    } else if (/^STYLE\d+$/.test(point.section)) {
+        state.activeStyleId = point.section.replace(/^STYLE/, '');
+    } else if (/^OFFSET\d+$/.test(point.section)) {
+        state.activeOffsetId = point.section.replace(/^OFFSET/, '');
     }
 }
 
@@ -1256,6 +1400,68 @@ export function openHealth() {
     void runHealthCheck();
 }
 
+/**
+ * 只修复有唯一正确答案的体检项：目前是 .til 的 GLOBAL.TILE_NUM 与实际 [IMG*] 段数不一致。
+ * 容量声明、水印、Token.txt、切片重叠都不动。
+ */
+export async function fixHealthSafe() {
+    if (state.health.running) {
+        return;
+    }
+    const paths = [
+        ...new Set(
+            state.health.issues
+                .filter(
+                    issue =>
+                        issue.code === 'count.mismatch' &&
+                        issue.section === 'GLOBAL' &&
+                        issue.key === 'TILE_NUM' &&
+                        /\.til$/i.test(issue.path),
+                )
+                .map(issue => issue.path),
+        ),
+    ];
+    const fixes: { path: string; from: string; to: string; text: string }[] = [];
+    for (const path of paths) {
+        const text = await vfs.readText(path, state.variant);
+        if (!text) {
+            continue;
+        }
+        const til = iniToJson(text);
+        const actual = Object.keys(til).filter(name => /^IMG\d+$/.test(name)).length;
+        const line = text.match(/^([ \t]*TILE_NUM[ \t]*=[ \t]*)(\d+)/m);
+        if (!line || actual <= 0) {
+            continue;
+        }
+        if (Number(line[2]) === actual) {
+            continue;
+        }
+        fixes.push({
+            path,
+            from: line[2],
+            to: String(actual),
+            text: text.replace(/^([ \t]*TILE_NUM[ \t]*=[ \t]*)\d+/m, `$1${actual}`),
+        });
+    }
+    if (!fixes.length) {
+        notify('没有可自动修复的安全项', 'info');
+        return;
+    }
+    const detail = fixes.map(fix => `${fix.path}：TILE_NUM ${fix.from} → ${fix.to}`).join('\n');
+    if (!window.confirm(`将修正以下 ${fixes.length} 个文件：\n\n${detail}\n\n只会改 TILE_NUM，其它检查项保持不变。`)) {
+        return;
+    }
+    const keepOpen = state.health.open;
+    for (const fix of fixes) {
+        await setRawText(fix.path, fix.text);
+    }
+    await runHealthCheck();
+    if (keepOpen) {
+        state.health.open = true;
+    }
+    notify(`已修正 ${fixes.length} 个文件的 TILE_NUM`, 'success');
+}
+
 export function closeHealth() {
     state.health.open = false;
 }
@@ -1301,6 +1507,64 @@ function parseRect(value: string | undefined | null): Rect | null {
 
 function formatRect(rect: Rect): string {
     return rect.map(value => Math.round(value)).join(',');
+}
+
+function panelSizeOf(path: string): { w: number; h: number } {
+    const doc = state.docsByPath[path];
+    const gen = state.docsByPath[joinPath(dirname(path), 'gen.ini')] ?? {};
+    const size = toNumberList(doc?.PANEL?.SIZE ?? gen.PANEL?.SIZE ?? '');
+    return hasNumbers(size) && size.length >= 2 ? { w: size[0], h: size[1] } : { w: 0, h: 0 };
+}
+
+/** 把当前按键的几何同步到同目录的其它布局，以及其它方向/分辨率下的同名布局。 */
+function syncGeometry(name: string, rect: Rect, from: Rect | null) {
+    if (!state.op.syncLayouts || state.variant !== 'working' || !from) {
+        return;
+    }
+    const boardPath = state.docPaths.board || state.roles?.board || '';
+    const source = state.docsByPath[boardPath];
+    if (!boardPath || !source?.[name]) {
+        return;
+    }
+    const current = panelSizeOf(boardPath);
+    const boardDir = dirname(boardPath);
+    const boardName = basename(boardPath).toLowerCase();
+    for (const path of Object.keys(state.docsByPath)) {
+        if (path === boardPath) {
+            continue;
+        }
+        const doc = state.docsByPath[path];
+        if (!doc?.[name] || (!doc.PANEL && !doc.KEY1)) {
+            continue;
+        }
+        const sameDir = dirname(path).toLowerCase() === boardDir.toLowerCase();
+        const sameName = basename(path).toLowerCase() === boardName;
+        if (!sameDir && !sameName) {
+            continue;
+        }
+        const size = panelSizeOf(path);
+        const sx = current.w && size.w ? size.w / current.w : 1;
+        const sy = current.h && size.h ? size.h / current.h : 1;
+        const map = (value: Rect): Rect => [
+            Math.round(value[0] * sx),
+            Math.round(value[1] * sy),
+            Math.max(1, Math.round(value[2] * sx)),
+            Math.max(1, Math.round(value[3] * sy)),
+        ];
+        // 只同步“改动前与本键完全相同”的按键，避免误改本来就排布不同的布局。
+        if (doc[name].VIEW_RECT !== formatRect(map(from))) {
+            continue;
+        }
+        const targetOld = parseRect(doc[name].VIEW_RECT);
+        const targetTouch = parseRect(doc[name].TOUCH_RECT);
+        const next = map(rect);
+        doc[name].VIEW_RECT = formatRect(next);
+        if (targetOld && targetTouch) {
+            doc[name].TOUCH_RECT = formatRect(scaleTouch(targetTouch, targetOld, next));
+        }
+        updateFileDirty(path, true);
+        scheduleFlush(path);
+    }
 }
 
 /** 当前要操作的按键：多选优先，否则单选的键。 */
@@ -1549,6 +1813,10 @@ export async function moveKeys(dx: number, dy: number) {
         if (touch) {
             section.TOUCH_RECT = formatRect([touch[0] + dx, touch[1] + dy, touch[2], touch[3]]);
         }
+        const moved = parseRect(section.VIEW_RECT);
+        if (moved) {
+            syncGeometry(name, moved, rect);
+        }
         changed = true;
     }
     if (changed) {
@@ -1581,6 +1849,7 @@ export async function resizeKeys(dw: number, dh: number) {
         if (touch) {
             section.TOUCH_RECT = formatRect(scaleTouch(touch, rect, next));
         }
+        syncGeometry(name, next, rect);
         changed = true;
     }
     if (changed) {
@@ -1609,6 +1878,7 @@ export async function setKeyRect(name: string, rect: Rect) {
     if (old && touch) {
         section.TOUCH_RECT = formatRect(scaleTouch(touch, old, next));
     }
+    syncGeometry(name, next, old);
     markBoardEdited();
 }
 

@@ -37,6 +37,8 @@ function pick(field: FieldDef) {
         openPicker({
             type: 'status',
             title: `${field.label} · 选择状态`,
+            current: dataFor(field)[field.key] ?? '',
+            statusWithTip: true,
             onPick: value => update(field, value),
         });
     } else if (field.kind === 'function') {
@@ -100,6 +102,11 @@ async function removeKey() {
     }
     await deleteKey(name);
 }
+
+function setSync(event: Event) {
+    state.op.syncLayouts = (event.target as HTMLInputElement).checked;
+    saveOp();
+}
 </script>
 
 <template>
@@ -126,6 +133,11 @@ async function removeKey() {
             <button class="btn btn-sm btn-ghost danger" @click="removeKey">删除按键</button>
             <span class="hint">拖动预览中的按键可移动，方向键 ±1（Shift ±10）</span>
         </div>
+
+        <label class="mini-check sync-row" title="把坐标同步到同目录的其它布局，以及其它方向/分辨率下的同名布局">
+            <input type="checkbox" :checked="state.op.syncLayouts" @change="setSync" />
+            <span>同步到其它布局</span>
+        </label>
 
         <FieldRow
             v-for="field in KEY_FIELDS"
@@ -166,5 +178,9 @@ async function removeKey() {
 .btn.danger:hover {
     border-color: rgba(248, 113, 113, 0.45);
     background: var(--danger-soft);
+}
+
+.sync-row {
+    margin: 0 0 8px;
 }
 </style>

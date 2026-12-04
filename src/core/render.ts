@@ -17,6 +17,8 @@ import type {
 export interface RenderAssets {
     source: AssetSource;
     resDir: string;
+    /** css GLOBAL.FOR 换算出的缩放比例，用于字体和非拉伸切片。 */
+    scale?: number;
 }
 
 function cssColor(value: string | undefined | null): string {
@@ -37,8 +39,16 @@ function cssColor(value: string | undefined | null): string {
     return raw;
 }
 
-function offsetOf(gen: IniDoc, type: string | undefined): [number, number] {
-    if (!type) {
+function textProps(css: Record<string, string> | undefined, scale: number) {
+    return {
+        fontSize: Math.round((Number(css?.FONT_SIZE) || 0) * scale),
+        fontWeight: Number(css?.FONT_WEIGHT) || 400,
+        shadowColor: css?.BORDER_COLOR ? cssColor(css.BORDER_COLOR) : undefined,
+        shadowSize: Math.round((Number(css?.BORDER_SIZE) || 0) * scale),
+    };
+}
+
+function offsetOf(gen: IniDoc, type: string | undefined): [number, number] {    if (!type) {
         return [0, 0];
     }
     const pos = gen[`OFFSET${type}`]?.POS;
@@ -75,21 +85,21 @@ async function buildStyleLayer(
     if (!css) {
         return null;
     }
+    const scale = assets.scale ?? 1;
     let nmTag = css.NM_IMG;
     const hlTag = css.HL_IMG;
     if (opts.isCand && !nmTag) {
         nmTag = hlTag;
     }
     const [nm, hl] = await Promise.all([
-        piecesFromTag(assets.source, assets.resDir, nmTag, viewW, viewH, opts.isBack),
-        piecesFromTag(assets.source, assets.resDir, hlTag, viewW, viewH, opts.isBack),
+        piecesFromTag(assets.source, assets.resDir, nmTag, viewW, viewH, opts.isBack, scale),
+        piecesFromTag(assets.source, assets.resDir, hlTag, viewW, viewH, opts.isBack, scale),
     ]);
     const dx = opts.dx || 0;
     const dy = opts.dy || 0;
     const shift = (list: Piece[]): Piece[] => list.map(p => ({ ...p, x: p.x + dx, y: p.y + dy }));
 
-    const fontSize = Number(css.FONT_SIZE) || 0;
-    const fontWeight = Number(css.FONT_WEIGHT) || 400;
+    const { fontSize, fontWeight, shadowColor, shadowSize } = textProps(css, scale);
     const show = css.SHOW;
     let nmText: TextLayer | undefined;
     let hlText: TextLayer | undefined;
@@ -101,6 +111,8 @@ async function buildStyleLayer(
                 color: cssColor(nmColor),
                 fontSize,
                 fontWeight,
+                shadowColor,
+                shadowSize,
                 x: dx,
                 y: dy,
                 w: viewW,
@@ -113,6 +125,8 @@ async function buildStyleLayer(
                 color: cssColor(css.HL_COLOR),
                 fontSize,
                 fontWeight,
+                shadowColor,
+                shadowSize,
                 x: dx,
                 y: dy,
                 w: viewW,
@@ -200,14 +214,27 @@ async function buildKeys(docs: SkinDocs, op: AppOptions, assets: RenderAssets): 
     return built.filter((k): k is RenderKey => !!k);
 }
 
-async function buildCells(docs: SkinDocs, assets: RenderAssets): Promise<RenderCell[]> {
+interface ListBuild {
+    cells: RenderCell[];
+    layers: StyleLayer[];
+    above: boolean;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    scroll: { x: number; y: number; w: number; h: number; color: string } | null;
+}
+
+const emptyList = (): ListBuild => ({ cells: [], layers: [], above: false, x: 0, y: 0, w: 0, h: 0, scroll: null });
+
+async function buildList(docs: SkinDocs, assets: RenderAssets): Promise<ListBuild> {
     const list = docs.board.LIST;
     if (!list) {
-        return [];
+        return emptyList();
     }
     const cellSize = toNumberList(list.CELL_SIZE);
     if (!hasNumbers(cellSize) || cellSize.length < 2) {
-        return [];
+        return emptyList();
     }
     const padding = toNumberList(list.PADDING);
     const pad = [
@@ -220,11 +247,14 @@ async function buildCells(docs: SkinDocs, assets: RenderAssets): Promise<RenderC
     const baseX = (Number.isFinite(pos[0]) ? pos[0] : 0) + pad[0];
     const baseY = (Number.isFinite(pos[1]) ? pos[1] : 0) + pad[1];
     const count = Number(list.LIST_NUM) || 0;
-    const names = String(list.NAMES ?? '').split(' ');
+    const names = String(list.NAMES ?? '')
+        .split(/\s+/)
+        .filter(Boolean);
     const horizontal = list.LIST_ORDER === '1';
     const innerW = cellSize[0] - pad[0] - pad[2];
     const innerH = cellSize[1] - pad[1] - pad[3];
     const fontCss = docs.css[`STYLE${list.FORE_STYLE}`];
+    const font = textProps(fontCss, assets.scale ?? 1);
 
     const cells: RenderCell[] = [];
     let x = baseX;
@@ -243,14 +273,34 @@ async function buildCells(docs: SkinDocs, assets: RenderAssets): Promise<RenderC
         }
         const text = names[i];
         if (text && fontCss) {
-            const fontSize = Number(fontCss.FONT_SIZE) || 0;
-            const fontWeight = Number(fontCss.FONT_WEIGHT) || 400;
             const nmColor = fontCss.NM_COLOR || fontCss.HL_COLOR;
             const nmText: TextLayer | undefined = nmColor
-                ? { text, color: cssColor(nmColor), fontSize, fontWeight, x: 0, y: 0, w: cellSize[0], h: cellSize[1] }
+                ? {
+                      text,
+                      color: cssColor(nmColor),
+                      fontSize: font.fontSize,
+                      fontWeight: font.fontWeight,
+                      shadowColor: font.shadowColor,
+                      shadowSize: font.shadowSize,
+                      x: 0,
+                      y: 0,
+                      w: cellSize[0],
+                      h: cellSize[1],
+                  }
                 : undefined;
             const hlText: TextLayer | undefined = fontCss.HL_COLOR
-                ? { text, color: cssColor(fontCss.HL_COLOR), fontSize, fontWeight, x: 0, y: 0, w: cellSize[0], h: cellSize[1] }
+                ? {
+                      text,
+                      color: cssColor(fontCss.HL_COLOR),
+                      fontSize: font.fontSize,
+                      fontWeight: font.fontWeight,
+                      shadowColor: font.shadowColor,
+                      shadowSize: font.shadowSize,
+                      x: 0,
+                      y: 0,
+                      w: cellSize[0],
+                      h: cellSize[1],
+                  }
                 : undefined;
             if (nmText || hlText) {
                 layers.push({ id: `list-text-${i}`, nm: [], hl: [], nmText, hlText });
@@ -258,7 +308,38 @@ async function buildCells(docs: SkinDocs, assets: RenderAssets): Promise<RenderC
         }
         cells.push({ name: text ?? '', x, y, w: innerW, h: innerH, layers });
     }
-    return cells;
+    if (!cells.length) {
+        return emptyList();
+    }
+
+    const minX = Math.min(...cells.map(cell => cell.x));
+    const minY = Math.min(...cells.map(cell => cell.y));
+    const maxX = Math.max(...cells.map(cell => cell.x + cell.w));
+    const maxY = Math.max(...cells.map(cell => cell.y + cell.h));
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const localCells = cells.map(cell => ({ ...cell, x: cell.x - minX, y: cell.y - minY }));
+    const above = Number(list.TYPE ?? 0) >= 2;
+
+    const layers: StyleLayer[] = [];
+    if (list.BACK_STYLE) {
+        const layer = await buildStyleLayer(list.BACK_STYLE, w, h, docs, assets);
+        if (layer) {
+            layers.push(layer);
+        }
+    }
+
+    let scroll: ListBuild['scroll'] = null;
+    const scrollCss = list.SCROLL_STYLE ? docs.css[`STYLE${list.SCROLL_STYLE}`] : undefined;
+    const scrollColor = scrollCss ? cssColor(scrollCss.NM_COLOR || scrollCss.HL_COLOR) : '';
+    if (scrollColor) {
+        const thickness = Math.max(3, Math.round(Math.min(cellSize[0], cellSize[1]) * 0.06));
+        scroll = horizontal
+            ? { x: 0, y: h - thickness, w, h: thickness, color: scrollColor }
+            : { x: w - thickness, y: 0, w: thickness, h, color: scrollColor };
+    }
+
+    return { cells: localCells, layers, above, x: above ? 0 : minX, y: above ? 0 : minY, w, h, scroll };
 }
 
 async function buildIcon(
@@ -357,16 +438,36 @@ async function buildIcon(
     };
 }
 
-async function buildCand(docs: SkinDocs, op: AppOptions, assets: RenderAssets) {
+interface CandBuild {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    inside: boolean;
+    layers: StyleLayer[];
+    icons: RenderIcon[];
+}
+
+async function buildCand(
+    docs: SkinDocs,
+    op: AppOptions,
+    assets: RenderAssets,
+    panelW: number,
+): Promise<CandBuild> {
     const cfg = docs.board.CAND;
     const rect = cfg ? toNumberList(cfg.VIEW_RECT) : [];
-    const w = hasNumbers(rect) && rect.length >= 4 ? rect[2] : 0;
-    const h = hasNumbers(rect) && rect.length >= 4 ? rect[3] : 0;
-    const x = hasNumbers(rect) && rect.length >= 4 ? rect[0] : 0;
-    if (!cfg || !docs.cand.CAND) {
-        return { x, w, h, layers: [] as StyleLayer[], icons: [] as RenderIcon[] };
-    }
+    const hasRect = hasNumbers(rect) && rect.length >= 4;
+    const type = cfg?.TYPE != null && String(cfg.TYPE).trim() !== '' ? Number(cfg.TYPE) : 4;
+    const inside = type === 0 || type === 1 || type === 3;
+    const w = hasRect && rect[2] > 0 ? rect[2] : panelW;
+    const h = hasRect && rect[3] > 0 ? rect[3] : 0;
+    const x = inside || type === 2 ? (hasRect ? rect[0] : 0) : 0;
+    const y = inside && hasRect ? rect[1] : 0;
     const cand = docs.cand.CAND;
+    if (!cfg || !cand || !w || !h) {
+        return { x, y, w, h, inside, layers: [], icons: [] };
+    }
+
     const layers: StyleLayer[] = [];
     if (cand.BACK_STYLE) {
         const layer = await buildStyleLayer(cand.BACK_STYLE, w, h, docs, assets, { isBack: true, isCand: true });
@@ -388,7 +489,7 @@ async function buildCand(docs: SkinDocs, op: AppOptions, assets: RenderAssets) {
 
     const names = Object.keys(docs.cand).filter(name => name.startsWith('ICON'));
     const built = await Promise.all(names.map(name => buildIcon(name, docs, op, assets, w, h)));
-    return { x, w, h, layers, icons: built.filter((i): i is RenderIcon => !!i) };
+    return { x, y, w, h, inside, layers, icons: built.filter((i): i is RenderIcon => !!i) };
 }
 
 export async function buildView(
@@ -397,12 +498,17 @@ export async function buildView(
     assets: RenderAssets,
 ): Promise<RenderModel> {
     const viewDocs: SkinDocs = { ...docs, board: mergeGenDefaults(docs.board, docs.gen) };
+    const panelSize = toNumberList(viewDocs.board.PANEL?.SIZE);
+    const panelGuess = hasNumbers(panelSize) ? panelSize[0] : 0;
+    const forRes = Number(docs.css.GLOBAL?.FOR) || 0;
+    const scale = forRes > 0 && panelGuess > 0 ? Math.max(0.2, Math.min(4, panelGuess / forRes)) : 1;
+    const sized: RenderAssets = { ...assets, scale };
 
-    const panel = await buildPanel(viewDocs, assets);
-    const [keys, cells, cand] = await Promise.all([
-        buildKeys(viewDocs, op, assets),
-        buildCells(viewDocs, assets),
-        buildCand(viewDocs, op, assets),
+    const panel = await buildPanel(viewDocs, sized);
+    const [keys, list, cand] = await Promise.all([
+        buildKeys(viewDocs, op, sized),
+        buildList(viewDocs, sized),
+        buildCand(viewDocs, op, sized, panel.w),
     ]);
 
     let panelW = panel.w;
@@ -411,9 +517,19 @@ export async function buildView(
         panelW = Math.max(panelW, ...keys.map(k => k.x + k.w), 0);
         panelH = Math.max(panelH, ...keys.map(k => k.y + k.h), 0);
     }
+    if (!panelW) {
+        panelW = cand.w || list.w || 0;
+    }
+    if (!panelH) {
+        panelH = cand.h || 0;
+    }
 
-    const width = Math.max(panelW, cand.x + cand.w);
-    const height = cand.h + panelH;
+    const candAbove = !cand.inside && cand.h > 0;
+    const aboveH = (candAbove ? cand.h : 0) + (list.above ? list.h : 0);
+    const candY = candAbove ? 0 : cand.y;
+    const listY = list.above ? (candAbove ? cand.h : 0) : list.y;
+    const width = Math.max(panelW, cand.inside ? 0 : cand.x + cand.w, list.above ? list.x + list.w : 0);
+    const height = aboveH + panelH;
 
     return {
         width,
@@ -423,9 +539,18 @@ export async function buildView(
         candW: cand.w,
         candH: cand.h,
         candX: cand.x,
+        candY,
+        candInside: cand.inside,
         panel: panel.layers,
         keys,
-        cells,
+        cells: list.cells,
+        listLayers: list.layers,
+        listAbove: list.above,
+        listX: list.x,
+        listY,
+        listW: list.w,
+        listH: list.h,
+        scroll: list.scroll,
         candLayers: cand.layers,
         icons: cand.icons,
     };

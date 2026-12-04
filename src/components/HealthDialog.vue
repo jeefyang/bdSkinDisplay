@@ -1,7 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue';
-import { closeHealth, focusIssue, runHealthCheck, state } from '../core/state';
+import { closeHealth, fixHealthSafe, focusIssue, runHealthCheck, state } from '../core/state';
 import type { LintIssue } from '../core/types';
+
+const safeFixCount = computed(
+    () =>
+        new Set(
+            state.health.issues
+                .filter(
+                    issue =>
+                        issue.code === 'count.mismatch' &&
+                        issue.section === 'GLOBAL' &&
+                        issue.key === 'TILE_NUM' &&
+                        /\.til$/i.test(issue.path),
+                )
+                .map(issue => issue.path),
+        ).size,
+);
 
 const counts = computed(() => {
     const result = { error: 0, warn: 0, info: 0 };
@@ -55,6 +70,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                         <span class="tag warn">警告 {{ counts.warn }}</span>
                         <span class="tag info">提示 {{ counts.info }}</span>
                         <span class="hint">当前检查的是{{ state.variant === 'working' ? '修改后' : '原始' }}版本</span>
+                        <button
+                            v-if="safeFixCount"
+                            class="btn btn-sm"
+                            :disabled="state.health.running"
+                            title="只修正 TILE_NUM 与实际切片数不一致的文件，其它问题不动"
+                            @click="fixHealthSafe"
+                        >
+                            一键修复（{{ safeFixCount }}）
+                        </button>
+                    </div>
+                    <div class="health-note">
+                        错误＝会导致皮肤显示异常；警告＝不规范但输入法通常仍能运行；提示＝优化建议。重复定义以最后一个值为准，
+                        <span class="mono">INFO</span> 的说明/水印行按提示处理。
                     </div>
 
                     <div v-if="!state.health.issues.length" class="health-empty">
@@ -73,7 +101,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                             <span class="health-msg">{{ issue.message }}</span>
                             <span class="health-meta">
                                 <span v-if="issue.section" class="health-loc">
-                                    {{ issue.section }}{{ issue.key ? `.${issue.key}` : '' }}
+                                    {{ issue.section }}{{ issue.key ? `.${issue.key}` : '' }}{{ issue.line ? ` · 第 ${issue.line} 行` : '' }}
                                 </span>
                                 <span v-if="issue.path" class="health-path">{{ issue.path }}</span>
                             </span>
@@ -137,6 +165,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
     margin-bottom: 8px;
 }
 
+.health-summary .btn {
+    margin-left: auto;
+}
+
 .tag {
     height: 22px;
     padding: 0 8px;
@@ -169,6 +201,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
     padding: 28px 4px;
     color: var(--muted);
     text-align: center;
+}
+
+.health-note {
+    padding: 0 0 8px;
+    color: var(--faint);
+    font-size: 11px;
+    line-height: 1.5;
 }
 
 .health-row {

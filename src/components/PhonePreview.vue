@@ -57,6 +57,10 @@ function isMultiKey(name: string) {
 
 const canDrag = computed(() => state.op.mode === 'key' || state.op.mode === 'multi');
 
+const aboveH = computed(() => Math.max(0, props.model.height - props.model.panelH));
+const candTop = computed(() => (props.model.candInside ? aboveH.value + props.model.candY : props.model.candY));
+const listTop = computed(() => (props.model.listAbove ? props.model.listY : aboveH.value + props.model.listY));
+
 function zoomScale(): number {
     const el = phone.value;
     if (!el || !props.model.width) {
@@ -227,41 +231,11 @@ onBeforeUnmount(() => {
         class="phone"
         :style="{ width: `${model.width}px`, height: `${model.height}px` }"
     >
-        <div class="cand-area" :style="{ height: `${model.candH}px` }">
-            <div
-                v-if="model.candH > 0"
-                class="candbox hoverable"
-                :style="{
-                    left: `${model.candX}px`,
-                    width: `${model.candW}px`,
-                    height: `${model.candH}px`,
-                }"
-            >
-                <LayerView v-for="(layer, i) in model.candLayers" :key="`cand-${i}`" :layer="layer" />
-                <div
-                    v-for="icon in model.icons"
-                    :key="icon.name"
-                    class="iconbox"
-                    :style="boxStyle(icon.x, icon.y, icon.w, icon.h)"
-                    @click.stop="onIconClick(icon.name)"
-                >
-                    <LayerView v-for="(layer, i) in icon.layers" :key="`icon-${i}`" :layer="layer" />
-                    <div v-if="state.op.mode === 'icon' && state.op.selectedIcon === icon.name" class="sel-ring" />
-                </div>
-            </div>
-        </div>
-
-        <div class="board" :style="{ width: `${model.panelW}px`, height: `${model.panelH}px` }">
+        <div
+            class="board"
+            :style="{ top: `${aboveH}px`, width: `${model.panelW}px`, height: `${model.panelH}px` }"
+        >
             <LayerView v-for="(layer, i) in model.panel" :key="`panel-${i}`" :layer="layer" />
-
-            <div
-                v-for="(cell, i) in model.cells"
-                :key="`cell-${i}`"
-                class="cellbox hoverable"
-                :style="boxStyle(cell.x, cell.y, cell.w, cell.h)"
-            >
-                <LayerView v-for="(layer, li) in cell.layers" :key="`cell-layer-${li}`" :layer="layer" />
-            </div>
 
             <div
                 v-for="key in model.keys"
@@ -288,6 +262,61 @@ onBeforeUnmount(() => {
                         @pointerdown="onHandlePointerDown($event, key, edge)"
                     />
                 </template>
+            </div>
+        </div>
+
+        <div
+            v-if="model.listW > 0 && model.listH > 0"
+            class="listbox"
+            :style="{
+                left: `${model.listX}px`,
+                top: `${listTop}px`,
+                width: `${model.listW}px`,
+                height: `${model.listH}px`,
+            }"
+        >
+            <LayerView v-for="(layer, i) in model.listLayers" :key="`list-bg-${i}`" :layer="layer" />
+            <div
+                v-for="(cell, i) in model.cells"
+                :key="`cell-${i}`"
+                class="cellbox hoverable"
+                :style="boxStyle(cell.x, cell.y, cell.w, cell.h)"
+            >
+                <LayerView v-for="(layer, li) in cell.layers" :key="`cell-layer-${li}`" :layer="layer" />
+            </div>
+            <div
+                v-if="model.scroll"
+                class="scrollbar"
+                :style="{
+                    left: `${model.scroll.x}px`,
+                    top: `${model.scroll.y}px`,
+                    width: `${model.scroll.w}px`,
+                    height: `${model.scroll.h}px`,
+                    background: model.scroll.color,
+                }"
+            />
+        </div>
+
+        <div
+            v-if="model.candH > 0"
+            class="candbox hoverable"
+            :style="{
+                left: `${model.candX}px`,
+                top: `${candTop}px`,
+                width: `${model.candW}px`,
+                height: `${model.candH}px`,
+            }"
+        >
+            <LayerView v-for="(layer, i) in model.candLayers" :key="`cand-${i}`" :layer="layer" />
+            <div
+                v-for="icon in model.icons"
+                :key="icon.name"
+                class="iconbox"
+                :style="boxStyle(icon.x, icon.y, icon.w, icon.h)"
+                @click.stop="onIconClick(icon.name)"
+            >
+                <LayerView v-for="(layer, i) in icon.layers" :key="`icon-${i}`" :layer="layer" />
+                <div v-if="state.op.mode === 'icon' && state.op.selectedIcon === icon.name" class="sel-ring" />
             </div>
         </div>
     </div>

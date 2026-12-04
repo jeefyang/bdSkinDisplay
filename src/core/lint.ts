@@ -354,13 +354,17 @@ export async function runLint(input: LintInput): Promise<LintIssue[]> {
         }
         const duplicates = findDuplicateKeys(text);
         for (const item of duplicates) {
+            const watermark = item.key.toUpperCase() === 'INFO' && !/^-?\d+(\.\d+)?$/.test(item.firstValue.trim());
             push({
-                level: 'error',
-                code: 'file.duplicate',
+                level: watermark ? 'info' : 'warn',
+                code: watermark ? 'file.watermark' : 'file.duplicate',
                 path,
                 section: item.section,
                 key: item.key,
-                message: `段 [${item.section}] 中 ${item.key} 重复定义`,
+                line: item.line,
+                message: watermark
+                    ? `第 ${item.firstLine} 行的 INFO 是说明文字（常见于作者水印），被第 ${item.line} 行的「${snippet(item.value)}」覆盖；输入法按最后一个值生效，不影响运行`
+                    : `${item.key} 在第 ${item.firstLine} 行与第 ${item.line} 行重复定义（「${snippet(item.firstValue)}」/「${snippet(item.value)}」）；输入法按最后一个值生效`,
             });
         }
     }
@@ -552,31 +556,58 @@ export async function runLint(input: LintInput): Promise<LintIssue[]> {
     });
 }
 
+function snippet(value: string): string {
+    const text = String(value ?? '').trim().replace(/\s+/g, ' ');
+    return text.length > 18 ? `${text.slice(0, 18)}…` : text;
+}
+
+interface DuplicateKey {
+    section: string;
+    key: string;
+    /** 重复出现的那一行。 */
+    line: number;
+    /** 第一次出现的那一行。 */
+    firstLine: number;
+    value: string;
+    firstValue: string;
+}
+
 /** 原文级查重复键；解析成对象后重复项已经被覆盖。 */
-function findDuplicateKeys(text: string): { section: string; key: string }[] {
-    const result: { section: string; key: string }[] = [];
+function findDuplicateKeys(text: string): DuplicateKey[] {
+    const result: DuplicateKey[] = [];
     let section = '';
-    const seen = new Map<string, Set<string>>();
-    for (const rawLine of String(text ?? '').split(/\r\n|\r|\n/)) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith(';') || line.startsWith('#')) {
-            continue;
-        }
-        const sec = line.match(/^\[\s*([^\]]*)\s*\]$/);
-        if (sec) {
-            section = sec[1];
-            continue;
-        }
-        const param = line.match(/^([A-Za-z][\w.\-]*)\s*=\s*(.*)$/);
-        if (!param || !section) {
-            continue;
-        }
-        const set = seen.get(section) ?? new Set<string>();
-        if (set.has(param[1])) {
-            result.push({ section, key: param[1] });
-        }
-        set.add(param[1]);
-        seen.set(section, set);
-    }
+    const seen = new Map<string, Map<string, { line: number; value: string }>>();
+    String(text ?? '')
+        .split(/\r\n|\r|\n/)
+        .forEach((rawLine, index) => {
+            const line = rawLine.trim();
+            if (!line || line.startsWith(';') || line.startsWith('#')) {
+                return;
+            }
+            const sec = line.match(/^\[\s*([^\]]*)\s*\]$/);
+            if (sec) {
+                section = sec[1];
+                return;
+            }
+            const param = line.match(/^([A-Za-z][\w.\-]*)\s*=\s*(.*)$/);
+            if (!param || !section) {
+                return;
+            }
+            const keys = seen.get(section) ?? new Map<string, { line: number; value: string }>();
+            const first = keys.get(param[1]);
+            if (first) {
+                result.push({
+                    section,
+                    key: param[1],
+                    line: index + 1,
+                    firstLine: first.line,
+                    value: param[2],
+                    firstValue: first.value,
+                });
+            } else {
+                keys.set(param[1], { line: index + 1, value: param[2] });
+            }
+            seen.set(section, keys);
+        });
     return result;
 }

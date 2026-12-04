@@ -26,6 +26,20 @@ watch(
     },
 );
 
+const statusList = computed(() =>
+    statusDraft.value
+        .split('|')
+        .map(part => part.split('_')[0].trim())
+        .filter(Boolean),
+);
+
+async function applyStatuses(list: string[]) {
+    statusDraft.value = list.join('|');
+    state.op.curStatus = statusDraft.value;
+    saveOp();
+    await rebuildView();
+}
+
 async function setStatusEnabled(event: Event) {
     state.op.isStatus = (event.target as HTMLInputElement).checked;
     saveOp();
@@ -39,22 +53,30 @@ async function setPersist(event: Event) {
 }
 
 async function applyStatus() {
-    state.op.curStatus = statusDraft.value.trim();
-    saveOp();
-    await rebuildView();
+    await applyStatuses(statusList.value);
 }
 
 function pickStatus() {
     openPicker({
         type: 'status',
-        title: '选择当前状态',
-        onPick: async value => {
-            statusDraft.value = value;
-            state.op.curStatus = value;
-            saveOp();
-            await rebuildView();
+        title: '添加当前状态',
+        statusWithTip: false,
+        onPick: value => {
+            const list = statusList.value.filter(item => item !== value);
+            list.push(value);
+            void applyStatuses(list);
         },
     });
+}
+
+function removeStatus(value: string) {
+    void applyStatuses(statusList.value.filter(item => item !== value));
+}
+
+function promoteStatus(value: string) {
+    const list = statusList.value.filter(item => item !== value);
+    list.unshift(value);
+    void applyStatuses(list);
 }
 
 function setHighlight(event: Event) {
@@ -112,12 +134,24 @@ function copyStatus() {
             </label>
 
             <div class="status-row">
-                <input v-model="statusDraft" class="input mono" @keyup.enter="applyStatus" />
-                <button class="btn btn-sm" @click="pickStatus">选择</button>
+                <input v-model="statusDraft" class="input mono" placeholder="S4|S14" @keyup.enter="applyStatus" />
+                <button class="btn btn-sm" @click="pickStatus">添加</button>
                 <button class="btn btn-sm btn-ghost btn-icon" title="复制状态码" @click="copyStatus">⧉</button>
             </div>
+            <div v-if="statusList.length" class="status-chips">
+                <button
+                    v-for="status in statusList"
+                    :key="status"
+                    class="chip active"
+                    title="点击置顶，靠前的状态优先级更高"
+                    @click="promoteStatus(status)"
+                >
+                    {{ status }}<span class="chip-x" @click.stop="removeStatus(status)">×</span>
+                </button>
+            </div>
             <p class="hint" style="margin: 6px 0 12px">
-                状态补丁按 <span class="mono">S4_1|S14_2</span> 的格式匹配，开启后会优先绘制 TIP 数据。
+                可以同时启用多个状态（如 <span class="mono">S4|S14</span>），按从左到右的优先级取第一个命中的
+                <span class="mono">TIP</span>；点标签置顶，× 移除。
             </p>
 
             <label class="switch" style="margin-bottom: 12px">
@@ -214,6 +248,22 @@ function copyStatus() {
 
 .status-row .input {
     flex: 1;
+}
+
+.status-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.chip-x {
+    margin-left: 5px;
+    color: var(--faint);
+}
+
+.chip-x:hover {
+    color: var(--danger);
 }
 
 .stats {

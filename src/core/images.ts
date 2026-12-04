@@ -98,8 +98,9 @@ async function buildPieces(
     targetW: number,
     targetH: number,
     isBack: boolean,
+    scale = 1,
 ): Promise<Piece[]> {
-    const key = `${source.cacheKey}|${pngPath}|${index}|${targetW}x${targetH}|${isBack ? 1 : 0}`;
+    const key = `${source.cacheKey}|${pngPath}|${index}|${targetW}x${targetH}|${isBack ? 1 : 0}|${scale}`;
     const cached = pieceCache.get(key);
     if (cached) {
         return cached;
@@ -116,12 +117,23 @@ async function buildPieces(
             return [];
         }
         const [sX, sY, sW, sH] = sourceRect;
+        const scaleParts = String(til.SCALE ?? '')
+            .split(',')
+            .map(part => part.trim())
+            .filter(Boolean)
+            .map(Number);
+        const tiling = scaleParts.some(n => n === 0);
         let innerStr = til.INNER_RECT;
         if (isBack && !innerStr) {
             innerStr = til.SOURCE_RECT;
         }
         if (!innerStr) {
-            return [{ src: cut(asset, sX, sY, sW, sH), x: (targetW - sW) / 2, y: (targetH - sH) / 2, w: sW, h: sH }];
+            if (tiling) {
+                return [{ src: cut(asset, sX, sY, sW, sH), x: 0, y: 0, w: targetW, h: targetH, tile: 'xy' as const, tileW: sW, tileH: sH }];
+            }
+            const w = sW * scale;
+            const h = sH * scale;
+            return [{ src: cut(asset, sX, sY, sW, sH), x: (targetW - w) / 2, y: (targetH - h) / 2, w, h }];
         }
         const inner = String(innerStr).split(',').map(Number);
         if (inner.length < 4 || inner.some(n => !Number.isFinite(n))) {
@@ -142,17 +154,21 @@ async function buildPieces(
             [iX + iW, iY + iH, sX + sW - iX - iW, sY + sH - iY - iH, curW + iX - sX, iY - sY + curH],
         ];
         const pieces: Piece[] = [];
-        for (const item of grid) {
-            const [capX, capY, capW, capH, imgX, imgY, imgW, imgH] = item;
+        for (let gi = 0; gi < grid.length; gi++) {
+            const [capX, capY, capW, capH, imgX, imgY, imgW, imgH] = grid[gi];
             if (capW <= 0 || capH <= 0) {
                 continue;
             }
+            const w = imgW || capW;
+            const h = imgH || capH;
+            const tile = tiling ? (gi === 1 || gi === 7 ? 'x' : gi === 3 || gi === 5 ? 'y' : gi === 4 ? 'xy' : null) : null;
             pieces.push({
                 src: cut(asset, capX, capY, capW, capH),
                 x: imgX,
                 y: imgY,
-                w: imgW || capW,
-                h: imgH || capH,
+                w,
+                h,
+                ...(tile ? { tile, tileW: capW, tileH: capH } : {}),
             });
         }
         return pieces;
@@ -181,6 +197,7 @@ export async function piecesFromTag(
     targetW: number,
     targetH: number,
     isBack = false,
+    scale = 1,
 ): Promise<Piece[]> {
     const parsed = parseImageTag(tag);
     if (!parsed) {
@@ -188,7 +205,7 @@ export async function piecesFromTag(
     }
     const pngPath = joinPath(resDir, `${parsed.name}.png`);
     try {
-        return await buildPieces(source, pngPath, parsed.index, targetW, targetH, isBack);
+        return await buildPieces(source, pngPath, parsed.index, targetW, targetH, isBack, scale);
     } catch (err) {
         console.warn(err);
         return [];

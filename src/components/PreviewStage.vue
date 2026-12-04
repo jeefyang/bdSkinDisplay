@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import PhonePreview from './PhonePreview.vue';
-import { moveKeys, resizeKeys, saveOp, state } from '../core/state';
+import { moveKeys, navBack, resizeKeys, saveOp, state } from '../core/state';
 
 const stage = ref<HTMLDivElement | null>(null);
 const stageSize = reactive({ w: 0, h: 0 });
@@ -99,6 +99,14 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
+    if (event.altKey && event.key === 'ArrowLeft') {
+        if (state.picker || state.importConflict || state.health?.open) {
+            return;
+        }
+        event.preventDefault();
+        void navBack();
+        return;
+    }
     const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
     if (!arrows.includes(event.key)) {
         return;
