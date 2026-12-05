@@ -24,6 +24,13 @@ export interface AppOptions {
     zoom: number;
     /** 几何改动同步到同目录/同名布局。 */
     syncLayouts: boolean;
+    /** 预览中允许直接拖动/缩放按键；关闭时点击只选中。 */
+    dragKeys: boolean;
+    /** 手机框模拟：按所选分辨率与方向展示键盘在屏幕中的位置。 */
+    deviceFrame: boolean;
+    deviceW: number;
+    deviceH: number;
+    deviceLand: boolean;
     theme: 'dark' | 'light' | 'auto';
 }
 

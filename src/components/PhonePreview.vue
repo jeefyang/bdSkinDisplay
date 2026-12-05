@@ -55,7 +55,9 @@ function isMultiKey(name: string) {
     return state.op.mode === 'multi' && state.op.multiKeys.includes(name);
 }
 
-const canDrag = computed(() => state.op.mode === 'key' || state.op.mode === 'multi');
+const keyMode = computed(() => state.op.mode === 'key' || state.op.mode === 'multi');
+
+const canDrag = computed(() => keyMode.value && state.op.dragKeys);
 
 const aboveH = computed(() => Math.max(0, props.model.height - props.model.panelH));
 const candTop = computed(() => (props.model.candInside ? aboveH.value + props.model.candY : props.model.candY));
@@ -86,7 +88,7 @@ function keyBoxStyle(key: RenderKey) {
 }
 
 function onKeyClick(name: string) {
-    if (canDrag.value) {
+    if (keyMode.value) {
         return;
     }
     addHistory(name, 'key');
@@ -101,7 +103,7 @@ function onIconClick(name: string) {
 }
 
 function onKeyPointerDown(event: PointerEvent, key: RenderKey) {
-    if (event.button !== 0 || !canDrag.value) {
+    if (event.button !== 0 || !keyMode.value) {
         return;
     }
     event.preventDefault();
@@ -110,6 +112,9 @@ function onKeyPointerDown(event: PointerEvent, key: RenderKey) {
         state.op.mode === 'multi' ? state.op.multiKeys.includes(key.name) : state.op.selectedKey === key.name;
     if (!wasSelected) {
         selectKey(key.name);
+    }
+    if (!state.op.dragKeys) {
+        return;
     }
     const names = state.op.mode === 'multi' ? [...state.op.multiKeys] : [key.name];
     if (!names.includes(key.name)) {
@@ -253,7 +258,7 @@ onBeforeUnmount(() => {
                     class="multi-ring"
                     :style="{ borderColor: state.op.highlightColor }"
                 />
-                <template v-if="isSelectedKey(key.name) && !drag && !resizeRect">
+                <template v-if="isSelectedKey(key.name) && state.op.dragKeys && !drag && !resizeRect">
                     <span
                         v-for="edge in edges"
                         :key="edge"

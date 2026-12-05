@@ -17,6 +17,11 @@ export function defaultOptions(): AppOptions {
         highlightColor: '#22d3a6',
         zoom: 0,
         syncLayouts: false,
+        dragKeys: false,
+        deviceFrame: true,
+        deviceW: 375,
+        deviceH: 800,
+        deviceLand: false,
         theme: 'auto',
     };
 }
@@ -67,10 +72,23 @@ export function migrateOptions(raw: Record<string, unknown>): AppOptions {
     op.isStatus = !!op.isStatus;
     op.isPersist = !!op.isPersist;
     op.syncLayouts = !!op.syncLayouts;
+    op.dragKeys = !!op.dragKeys;
+    op.deviceFrame = !!op.deviceFrame;
+    op.deviceW = clampDevice(op.deviceW, 375);
+    op.deviceH = clampDevice(op.deviceH, 800);
+    op.deviceLand = !!op.deviceLand;
     if (!['dark', 'light', 'auto'].includes(op.theme)) {
         op.theme = 'auto';
     }
     return op;
+}
+
+function clampDevice(value: unknown, fallback: number): number {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+        return fallback;
+    }
+    return Math.max(320, Math.min(7680, Math.round(number)));
 }
 
 export function loadOptions(): AppOptions {

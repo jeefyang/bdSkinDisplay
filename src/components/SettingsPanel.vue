@@ -52,6 +52,11 @@ async function setPersist(event: Event) {
     await rebuildView();
 }
 
+async function setDrag(event: Event) {
+    state.op.dragKeys = (event.target as HTMLInputElement).checked;
+    saveOp();
+}
+
 async function applyStatus() {
     await applyStatuses(statusList.value);
 }
@@ -159,6 +164,15 @@ function copyStatus() {
                 <span class="switch-track" />
                 <span>模拟“有候选字”</span>
             </label>
+
+            <label class="switch" style="margin-bottom: 6px">
+                <input type="checkbox" :checked="state.op.dragKeys" @change="setDrag" />
+                <span class="switch-track" />
+                <span>允许拖拽按键</span>
+            </label>
+            <p class="hint" style="margin: 0 0 12px">
+                关闭时点击只选中按键，位置请用检查器或方向键调整。
+            </p>
 
             <div class="field" style="grid-template-columns: 76px minmax(0, 1fr)">
                 <label class="field-label">多选颜色</label>

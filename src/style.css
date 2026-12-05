@@ -36,6 +36,9 @@
     --spinner-track: rgba(255, 255, 255, 0.14);
     --phone-ring: rgba(255, 255, 255, 0.08);
     --phone-bg: #000;
+    --phone-shell: #05070b;
+    --phone-screen: linear-gradient(165deg, #232b3c 0%, #121722 55%, #0a0d13 100%);
+    --phone-notch: #05070b;
     --handle-border: #fff;
     --sel: rgba(90, 167, 255, 0.32);
     --stage-bg: #0b0d12;
@@ -88,6 +91,9 @@
     --spinner-track: rgba(15, 23, 42, 0.14);
     --phone-ring: rgba(15, 23, 42, 0.18);
     --phone-bg: #000;
+    --phone-shell: #0b0e14;
+    --phone-screen: linear-gradient(165deg, #f7f9fc 0%, #e8edf4 55%, #dde4ee 100%);
+    --phone-notch: #0b0e14;
     --handle-border: #ffffff;
     --sel: rgba(47, 127, 224, 0.2);
     --stage-bg: #e7ebf1;
@@ -879,6 +885,51 @@ textarea.input:focus {
     overflow: hidden;
 }
 
+.device {
+    position: relative;
+    width: 100%;
+}
+
+.device-screen {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    background: var(--phone-screen);
+    box-shadow: 0 0 0 var(--phone-bezel, 12px) var(--phone-shell), 0 26px 60px rgba(0, 0, 0, 0.45);
+}
+
+.device-keyboard {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform-origin: bottom center;
+}
+
+.device-keyboard .phone {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+/* 外框纵向拉伸时，文字按统一比例缩放，避免字形被压扁或拉长。 */
+.device-keyboard .txt {
+    transform: scale(var(--text-sx, 1), var(--text-sy, 1));
+    transform-origin: center center;
+}
+
+.device-notch {
+    position: absolute;
+    top: 1%;
+    left: 50%;
+    width: 20%;
+    height: 2.4%;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: var(--phone-notch);
+    opacity: 0.92;
+    pointer-events: none;
+}
+
 .panel-host {
     position: absolute;
     left: 0;
@@ -1048,8 +1099,11 @@ textarea.input:focus {
     right: 14px;
     bottom: 14px;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 4px;
+    max-width: calc(100% - 28px);
     padding: 4px;
     background: rgba(21, 25, 34, 0.86);
     border: 1px solid var(--line);
@@ -1057,6 +1111,81 @@ textarea.input:focus {
     backdrop-filter: blur(10px);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
     z-index: 20;
+}
+
+.device-size {
+    width: 70px;
+    height: 26px;
+    padding: 0 6px;
+    font-size: 11.5px;
+}
+
+.device-x {
+    color: var(--faint);
+    font-size: 11px;
+}
+
+.device-pop {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    width: 244px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    background: rgba(21, 25, 34, 0.96);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(10px);
+}
+
+.device-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 11.5px;
+}
+
+.device-pop-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.device-pop-row > span {
+    flex: none;
+    min-width: 38px;
+    color: var(--faint);
+    font-size: 11px;
+}
+
+.device-pop-row .input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 6px;
+}
+
+.device-pop-row .device-size {
+    flex: none;
+    width: 70px;
+}
+
+.device-pop-hint {
+    margin: 0;
+    color: var(--faint);
+    font-size: 10.5px;
+    line-height: 1.5;
+}
+
+.toolbar-sep {
+    width: 1px;
+    height: 18px;
+    margin: 0 3px;
+    background: var(--line);
 }
 
 .zoom-value {

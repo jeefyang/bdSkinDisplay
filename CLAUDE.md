@@ -64,7 +64,7 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 - 表单字段定义集中在 `src/core/fields.ts`：`KEY_FIELDS` / `ICON_FIELDS` / `LIST_FIELDS` / `CAND_FIELDS` / `STYLE_FIELDS` / `OFFSET_FIELDS`。新增字段时同时改 `types.ts` 和对应编辑器的展示。
 - `setField(role, section, key, value)` 修改 `workingDocs` → `scheduleFlush(path)`（约 300ms 去抖）→ 写 working 行 → `rebuildView()`。**所有 INI 值都是字符串。**
 - 修改后文本与原文件相同则删除 working 行并清 dirty，避免无意义副本。
-- 几何编辑：预览里可直接拖动按键、拖八个手柄改 `VIEW_RECT`；选中后方向键 ±1、`Shift` ±10、`Ctrl+方向` 改宽高。`moveKeys` / `resizeKeys` / `setKeyRect` 会同步平移或等比缩放 `TOUCH_RECT`。
+- 几何编辑：预览里可直接拖动按键、拖八个手柄改 `VIEW_RECT`；选中后方向键 ±1、`Shift` ±10、`Ctrl+方向` 改宽高。`op.dragKeys` 默认关闭，此时点击只选中按键，不进入拖拽。`moveKeys` / `resizeKeys` / `setKeyRect` 会同步平移或等比缩放 `TOUCH_RECT`。
 - 跨布局同步：`op.syncLayouts` 打开后，几何改动会复制到同目录的其它布局和同名布局；只同步“改动前坐标与本键完全相同”的按键，跨分辨率/方向按面板尺寸比例换算。
 - 引用跳转：`seekStyle` / `seekOffset` / `seekImage` / `navigateRef` 改 `activePath` 与选中项，不写文件；`navStack` 记录返回栈（`Alt+←` / 检查器 ← 按钮）。`refs.ts` 的 `buildRefIndex` 在 `rebuildView` 时重建，供样式反查、图片反查使用。
 - 结构编辑：`deleteKey` 删除后自动补位重排 `KEYn`，`duplicateKey` 追加到末尾，`renameKey` 改号；`syncCounts` 按实际段数回写 `KEY_NUM` / `TIP_NUM` / `OFFSET_NUM` / `ICON_NUM` / `STYLE_NUM`（`LIST_NUM` 表示可见格数，不自动改）。
@@ -94,7 +94,7 @@ node compareBDS.js <源文件夹> <输出文件>   # 打包 .bds（zip）
 - `AppHeader.vue`：皮肤名、修改数、`修改后 / 原始` 切换、体检入口、导出菜单、侧栏开关。
 - `FilePreview.vue`：图片显示全部 `IMG*` 切片框，可高亮跳转目标；列出引用该 png 的 `STYLE*`。
 - `SettingsPanel.vue`：状态补丁（多选、优先级）、候选模拟、多选颜色、历史、全部恢复/覆盖、删除皮肤。
-- `PreviewStage.vue`：自适应缩放、Ctrl+滚轮缩放、空白处拖拽平移；`Alt+←` 返回上一跳。
+- `PreviewStage.vue`：自适应缩放、Ctrl+滚轮缩放、空白处拖拽平移；`Alt+←` 返回上一跳。手机框模拟（`op.deviceFrame`）按所选分辨率 `deviceW × deviceH` 与 `deviceLand` 计算屏幕比例；键盘宽度铺满屏幕，面板高度按工具书面板框架的比例（竖屏约 37%、横屏约 53% 屏高）纵向拉伸，图片随面板拉伸、文字只做等比缩放不变形，分辨率在工具栏弹层里修改。
 - `PhonePreview.vue` / `LayerView.vue`：渲染模型与悬停切换；面板内/上的候选栏、列表按模型坐标绝对定位。
 - `Inspector.vue`：按 `state.activePath` 分派到专用编辑器或 `FilePreview` / `IniFileEditor`。
 - `editors/*`：按键、图标、列表、多键、候选栏；`StyleListEditor` / `OffsetListEditor` 管理 `STYLE*` / `OFFSET*` 列表。
